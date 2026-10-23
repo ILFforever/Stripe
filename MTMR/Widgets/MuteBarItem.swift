@@ -37,8 +37,9 @@ class MuteBarItem: CustomButtonTouchBarItem, TearDownable {
     private func refresh() {
         guard let observer = observer else { return }
         if theme.liveMuteIcon {
+            // The speaker follows the volume, unless the preset gives an icon.
             var live = style
-            live.symbol = observer.speakerSymbol
+            live.symbol = style.symbol ?? observer.speakerSymbol
             image = live.symbolImage
         } else {
             // MTMR's static mute icon, unless the preset gives one.

@@ -561,6 +561,30 @@ struct ItemTypeInfo {
     /// A ready-made item the library adds whole (e.g. brightness down and up in
     /// a group); its "type" is the item's real type.
     var template: [String: JSONValue]? = nil
+    /// The icon the item draws on the bar until it's given one, and a note when
+    /// it changes by itself. The Icon row shows it in place of "None".
+    func builtInIcon(design: String?) -> (symbol: String, note: String?)? {
+        if let symbol = StripeKeys.symbols[type] { return (symbol, nil) }
+        switch type {
+        case "previous": return ("backward.fill", nil)
+        case "next": return ("forward.fill", nil)
+        case "play": return ("playpause.fill", nil)
+        case "mute": return ("speaker.wave.2.fill", "Built in, follows the volume")
+        case "music": return ("music.note", "Built in, album art while playing")
+        case "screenshot": return ("camera.viewfinder", nil)
+        case "cpu": return ("cpu", nil)
+        case "gpu": return ("cube", nil)
+        case "performance": return (design ?? "chip") == "chip" ? ("cpu", nil) : nil
+        case "weather": return ("cloud.sun", "Built in, follows the weather")
+        case "pomodoro": return ("timer", nil)
+        case "dnd": return ("moon", "Built in, filled while on")
+        case "nightShift": return ("sun.haze", "Built in, filled while on")
+        case "darkMode": return ("circle.lefthalf.filled", nil)
+        case "inputsource": return ("globe", nil)
+        case "group": return ("folder.fill", nil)
+        default: return nil
+        }
+    }
     var isContainer: Bool { ["group", "popover", "cluster", "cards", "card"].contains(template?["type"]?.string ?? type) }
     /// Drawn without a key unless the preset asks for one ("bordered": true).
     var borderlessByDefault: Bool {
@@ -576,7 +600,8 @@ struct ItemTypeInfo {
     var supportsButtonStyling: Bool { !["cluster", "cards", "card", "volume", "brightness", "swipe", "dock", "upnext"].contains(type) }
     /// Clusters take a background and shape for the key their items share.
     var supportsBackground: Bool { supportsButtonStyling || ["cluster", "cards", "card"].contains(type) }
-    var supportsIcon: Bool { supportsButtonStyling }
+    /// The battery draws its own picture, whatever icon it's given.
+    var supportsIcon: Bool { supportsButtonStyling && type != "battery" }
     var supportsActions: Bool { !isContainer && !["volume", "brightness", "swipe", "dock", "upnext"].contains(type) }
     /// The built-in designs the Style tab offers for this type, and the preset
     /// key that picks one. MTMR's classic look is one of them where it differs.
@@ -660,6 +685,10 @@ struct ItemTypeInfo {
 }
 
 enum ItemCatalog {
+    /// What the Screenshot key's tap or hold does.
+    static let screenshotModes: [(value: String, label: String)] =
+        [("toolbar", "Toolbar"), ("area", "Area"), ("window", "Window"), ("screen", "Screen")]
+
     static let categories = ["Buttons", "Keys", "Media", "Status", "System", "Sliders", "Containers", "Other"]
 
     static let all: [ItemTypeInfo] = [
@@ -750,8 +779,20 @@ enum ItemCatalog {
         simple("darkMode", "Dark Mode", "circle.lefthalf.filled", "System"),
         simple("inputsource", "Input Source", "globe", "System"),
         ItemTypeInfo(type: "screenshot", name: "Screenshot", symbol: "camera.viewfinder", category: "System", defaults: [:],
-                     fields: [FieldSpec(path: "nativeBar", label: "Show macOS's screenshot controls while open",
-                                        kind: .toggle(default: true))]),
+                     fields: [FieldSpec(path: "tap", label: "Tap", kind: .segments(ItemCatalog.screenshotModes, fallback: "toolbar"),
+                                        help: "Toolbar opens macOS's Screenshot controls", section: "Capture"),
+                              FieldSpec(path: "hold", label: "Hold", kind: .segments(ItemCatalog.screenshotModes, fallback: "area"),
+                                        section: "Capture"),
+                              FieldSpec(path: "saveTo", label: "Save to",
+                                        kind: .segments([("clipboard", "Clipboard"), ("file", "File"), ("preview", "Preview")], fallback: "clipboard"),
+                                        help: "For area, window and screen; the toolbar has its own Options", section: "Capture"),
+                              FieldSpec(path: "delay", label: "Delay",
+                                        kind: .segments([("0", "None"), ("5", "5 s"), ("10", "10 s")], fallback: "0"),
+                                        help: "Before an area, window or screen capture", section: "Capture"),
+                              FieldSpec(path: "sound", label: "Shutter sound", kind: .toggle(default: true), section: "Capture"),
+                              FieldSpec(path: "nativeBar", label: "Hide the bar while taking a screenshot",
+                                        kind: .toggle(default: true),
+                                        help: "So macOS's own screenshot controls show on the Touch Bar", section: "Touch Bar")]),
         simple("sleep", "Sleep", "powersleep", "System"),
         simple("displaySleep", "Display Sleep", "display", "System"),
         ItemTypeInfo(type: "dock", name: "Dock", symbol: "dock.rectangle", category: "System", defaults: [:],

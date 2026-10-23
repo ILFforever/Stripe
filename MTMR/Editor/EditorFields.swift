@@ -423,21 +423,33 @@ struct ColorControl: View {
 struct SymbolRow: View {
     let label: String
     @Binding var value: String
+    /// The icon the item draws when none is set (the Screenshot key's camera),
+    /// and a note when it changes by itself.
+    var builtIn: (symbol: String, note: String?)? = nil
     private let showingPicker = State(initialValue: false)
 
     var body: some View {
-        FieldRow(label: label, help: "Any SF Symbol name") {
+        FieldRow(label: label, help: value.isEmpty && builtIn != nil ? builtIn?.note ?? "Built in" : "Any SF Symbol name") {
             HStack(spacing: 6) {
-                Image(systemName: value.isEmpty ? "square.dashed" : value)
+                Image(systemName: value.isEmpty ? builtIn?.symbol ?? "square.dashed" : value)
                     .frame(width: 22)
-                    .foregroundColor(value.isEmpty ? .secondary : .primary)
-                TextField("None", text: $value)
+                    .foregroundColor(value.isEmpty && builtIn == nil ? .secondary : .primary)
+                TextField(builtIn?.symbol ?? "None", text: $value)
                     .textFieldStyle(.roundedBorder)
                     .frame(width: 150)
                 Button("Choose…") { showingPicker.wrappedValue.toggle() }
                     .popover(isPresented: showingPicker.projectedValue, arrowEdge: .bottom) {
                         SymbolPicker(selection: $value, isPresented: showingPicker.projectedValue)
                     }
+                if builtIn != nil {
+                    Button(action: { value = "" }) {
+                        Image(systemName: "xmark.circle.fill").foregroundColor(.secondary)
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Back to the built-in icon")
+                    .opacity(value.isEmpty ? 0 : 1)
+                    .disabled(value.isEmpty)
+                }
             }
         }
     }

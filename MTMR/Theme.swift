@@ -126,7 +126,7 @@ enum StripeKeys {
     static let standardRadius: CGFloat = 6
 
     /// SF Symbols in place of MTMR's pictures, matching the system's own keys.
-    private static let symbols = [
+    static let symbols = [
         "brightnessDown": "sun.min", "brightnessUp": "sun.max",
         "illuminationDown": "light.min", "illuminationUp": "light.max",
         "delete": "delete.left",
@@ -169,8 +169,9 @@ enum StripeKeys {
         }
         if let symbol = symbols[type], style.symbol == nil {
             style.symbol = symbol
-            if ["delete", "sleep", "displaySleep"].contains(type), definition.additionalParameters[.title] == nil { button.title = "" }
         }
+        // An icon stands in for MTMR's "del" and "☕️", the built-in one or the preset's.
+        if ["delete", "sleep", "displaySleep"].contains(type), definition.additionalParameters[.title] == nil { button.title = "" }
         if type == "escape" || type == "group" || pillTypes.contains(type) {
             style.fontWeight = style.fontWeight ?? .medium
         }

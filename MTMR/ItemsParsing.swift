@@ -90,7 +90,7 @@ typealias ParametersDecoder = (Decoder) throws -> (
 )
 
 private enum ScreenshotKeys: String, CodingKey {
-    case nativeBar
+    case nativeBar, tap, hold, saveTo, delay, sound
 }
 
 class SupportedTypesHolder {
@@ -239,23 +239,37 @@ class SupportedTypesHolder {
             )
         },
 
-        // Tap opens macOS's Screenshot toolbar (as ⇧⌘5); hold selects an area
-        // straight to the clipboard (as ⇧⌃⌘4). With "nativeBar" (default on),
-        // Stripe steps aside while the toolbar is open so macOS's own screenshot
-        // controls show on the Touch Bar (ScreenshotWatcher).
+        // Tap opens macOS's Screenshot toolbar (as ⇧⌘5) and hold selects an area
+        // (as ⇧⌘4), unless "tap"/"hold" pick another of ScreenshotCapture.Mode;
+        // "saveTo", "delay" and "sound" apply to direct captures. With "nativeBar"
+        // (default on), Stripe steps aside while a screenshot is open so macOS's
+        // own screenshot controls show on the Touch Bar (ScreenshotWatcher).
         "screenshot": { decoder in
-            let nativeBar = (try? decoder.container(keyedBy: ScreenshotKeys.self)
-                .decodeIfPresent(Bool.self, forKey: .nativeBar)) ?? true
+            let c = try? decoder.container(keyedBy: ScreenshotKeys.self)
+            let nativeBar = (try? c?.decodeIfPresent(Bool.self, forKey: .nativeBar)) ?? true
             if nativeBar { ScreenshotWatcher.shared.wantedByPreset = true }
+            func mode(_ key: ScreenshotKeys, _ fallback: ScreenshotCapture.Mode) -> ScreenshotCapture.Mode {
+                ((try? c?.decodeIfPresent(String.self, forKey: key)) ?? nil).flatMap(ScreenshotCapture.Mode.init) ?? fallback
+            }
+            let tap = mode(.tap, .toolbar), hold = mode(.hold, .area)
+            var capture = ScreenshotCapture()
+            if let saveTo = ((try? c?.decodeIfPresent(String.self, forKey: .saveTo)) ?? nil).flatMap(ScreenshotCapture.Destination.init) {
+                capture.destination = saveTo
+            }
+            // The editor writes the delay as a string ("5"); a number works too.
+            if let delay = ((try? c?.decodeIfPresent(Int.self, forKey: .delay)) ?? nil)
+                ?? ((try? c?.decodeIfPresent(String.self, forKey: .delay)) ?? nil).flatMap({ Int($0) }) {
+                capture.delay = max(0, delay)
+            }
+            capture.sound = (try? c?.decodeIfPresent(Bool.self, forKey: .sound)) ?? true
             let symbol = NSImage(systemSymbolName: "camera.viewfinder", accessibilityDescription: "Screenshot")?
                 .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 16, weight: .regular))
             symbol?.isTemplate = true
             return (
                 item: .staticButton(title: ""),
                 actions: [
-                    Action(trigger: .singleTap, value: .shellScript(executable: "/usr/bin/open", parameters: ["-a", "Screenshot"])),
-                    Action(trigger: .singleTap, value: .custom(closure: { ScreenshotWatcher.shared.checkSoon() })),
-                    Action(trigger: .longTap, value: .shellScript(executable: "/usr/sbin/screencapture", parameters: ["-i", "-c"])),
+                    Action(trigger: .singleTap, value: .custom(closure: { capture.run(tap) })),
+                    Action(trigger: .longTap, value: .custom(closure: { capture.run(hold) })),
                 ],
                 legacyAction: .none,
                 legacyLongAction: .none,

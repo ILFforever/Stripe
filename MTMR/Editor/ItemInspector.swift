@@ -451,6 +451,7 @@ struct ItemInspector: View {
             } else {
                 let symbol = field.section == nil ? item.info.symbol
                     : ["Changing cards": "arrow.left.arrow.right", "Layout": "rectangle.split.3x1",
+                       "Capture": "camera.viewfinder", "Touch Bar": "eye.slash",
                        "Each card's row": "rectangle.split.3x1"][title] ?? item.info.symbol
                 sections.append((title, symbol, [field]))
             }
@@ -601,7 +602,7 @@ struct StyleEditor: View {
     private func rowView(_ row: Row) -> some View {
         switch row {
         case .title: TextFieldRow(label: "Title", placeholder: "None", text: string("title"))
-        case .icon: SymbolRow(label: "Icon", value: string("symbol"))
+        case .icon: SymbolRow(label: "Icon", value: string("symbol"), builtIn: item.info.builtInIcon(design: item[string: "design"]))
         case .iconColor: ColorRow(label: "Icon color", value: string("iconColor"), suggested: "#FFFFFF")
         case .background:
             BackgroundRow(item: item)
