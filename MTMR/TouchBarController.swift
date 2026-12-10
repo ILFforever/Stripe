@@ -87,6 +87,8 @@ extension ItemType {
             return "com.toxblh.mtmr.swipe."
         case .upnext(from: _, to: _, maxToShow: _, autoResize: _):
             return "com.connorgmeehan.mtmrup.next."
+        case .claude:
+            return "com.ilfforever.stripe.claude."
         }
     }
 }
@@ -602,7 +604,8 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
             }
         case .mute:
             barItem = MuteBarItem(identifier: identifier)
-        case let .playPause(litWhilePlaying):
+        case let .playPause(litWhilePlaying, player):
+            if let player = player { MusicPlayer.preferred = player }
             barItem = PlayPauseBarItem(identifier: identifier, litWhilePlaying: litWhilePlaying)
         case .volume:
             if case let .image(source)? = item.additionalParameters[.image] {
@@ -624,7 +627,9 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
             barItem = CurrencyBarItem(identifier: identifier, interval: interval, from: from, to: to, full: full)
         case .inputsource:
             barItem = InputSourceBarItem(identifier: identifier)
-        case let .music(interval: interval, disableMarquee: disableMarquee, design: design, tapOpens: tapOpens, gestures: gestures):
+        case let .music(interval: interval, disableMarquee: disableMarquee, design: design, tapOpens: tapOpens, gestures: gestures,
+                        player: player):
+            if let player = player { MusicPlayer.preferred = player }
             // The controls panel's back chevron sits at the item's end of the bar.
             let closeSide: Align = item.align == .left ? .left : .right
             if design == .player, Theme.current.stripeWidgets {
@@ -646,6 +651,10 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
             barItem = NightShiftBarItem(identifier: identifier)
         case .dnd:
             barItem = DnDBarItem(identifier: identifier)
+        case var .claude(options):
+            // The panel's back chevron defaults to the item's side of the bar.
+            if options.closeSide == nil { options.closeSide = item.align == .left ? .left : .right }
+            barItem = ClaudeBarItem(identifier: identifier, options: options)
         case let .pomodoro(workTime: workTime, restTime: restTime, design: design):
             barItem = PomodoroBarItem(identifier: identifier, workTime: workTime, restTime: restTime, design: design)
         case let .network(flip: flip, units: units):
@@ -739,6 +748,7 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
         }
         switch action.value {
         case let .hidKey(keycode: keycode):
+            if keycode == NX_KEYTYPE_PLAY { return { MusicPlayer.playPause() } }
             return { AccessibilityPermission.requestIfNeeded(); HIDPostAuxKey(keycode) }
         case let .keyPress(keycode: keycode):
             return { AccessibilityPermission.requestIfNeeded(); GenericKeyPress(keyCode: CGKeyCode(keycode)).send() }
@@ -783,6 +793,7 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
     func action(forItem item: BarItemDefinition) -> (() -> Void)? {
         switch item.legacyAction {
         case let .hidKey(keycode: keycode):
+            if keycode == NX_KEYTYPE_PLAY { return { MusicPlayer.playPause() } }
             return { AccessibilityPermission.requestIfNeeded(); HIDPostAuxKey(keycode) }
         case let .keyPress(keycode: keycode):
             return { AccessibilityPermission.requestIfNeeded(); GenericKeyPress(keyCode: CGKeyCode(keycode)).send() }
@@ -827,6 +838,7 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
     func longAction(forItem item: BarItemDefinition) -> (() -> Void)? {
         switch item.legacyLongAction {
         case let .hidKey(keycode: keycode):
+            if keycode == NX_KEYTYPE_PLAY { return { MusicPlayer.playPause() } }
             return { AccessibilityPermission.requestIfNeeded(); HIDPostAuxKey(keycode) }
         case let .keyPress(keycode: keycode):
             return { AccessibilityPermission.requestIfNeeded(); GenericKeyPress(keyCode: CGKeyCode(keycode)).send() }

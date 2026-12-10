@@ -420,7 +420,7 @@ struct BarChip: View {
                 if index > 0 && item.fields["dividers"]?.bool == true {
                     Rectangle().fill(Color.white.opacity(0.25)).frame(width: 1, height: 14)
                 }
-                Image(systemName: child.displaySymbol)
+                ItemGlyph(child.displaySymbol)
                     .foregroundColor(.white)
                     .frame(minWidth: CGFloat(item.fields["itemWidth"]?.number ?? 30), minHeight: 30)
             }
@@ -437,7 +437,7 @@ struct BarChip: View {
 
     private var approximation: some View {
         HStack(spacing: 5) {
-            Image(systemName: item.displaySymbol)
+            ItemGlyph(item.displaySymbol)
                 .foregroundColor((item.fields["iconColor"]?.string?.namedOrHexColor).map { Color(nsColor: $0) } ?? .white)
             if let label = label {
                 Text(label)
@@ -848,7 +848,7 @@ struct LibraryDragImage: View {
                 .frame(width: image.size.width, height: image.size.height)
                 .background(RoundedRectangle(cornerRadius: 6).fill(Color.black))
         } else {
-            Image(systemName: info.symbol)
+            ItemGlyph(info.symbol, height: 16)
                 .font(.system(size: 14))
                 .foregroundColor(.white)
                 .frame(width: 44, height: 30)
@@ -865,7 +865,7 @@ struct LibraryTile: View {
 
     var body: some View {
         VStack(spacing: 6) {
-            Image(systemName: info.symbol)
+            ItemGlyph(info.symbol, height: 16)
                 .font(.system(size: 17))
                 .frame(height: 20)
             Text(info.name)

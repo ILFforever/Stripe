@@ -22,7 +22,7 @@
 
 import Cocoa
 
-class MusicBarItem: CustomButtonTouchBarItem, TearDownable {
+class MusicBarItem: CustomButtonTouchBarItem, TearDownable, Contracting {
     /// Stripe's designs. MTMR's look (a scrolling title) is the theme's.
     enum Design: String {
         /// Artwork, and the title over the artist and how far in it is.
@@ -85,6 +85,12 @@ class MusicBarItem: CustomButtonTouchBarItem, TearDownable {
     /// The key itself; `view` is a row holding it and the side controls when it has them.
     private weak var keyButton: NSButton?
     private var sideControls: SideControlsView?
+
+    func contract() -> TimeInterval {
+        guard let side = sideControls, side.isOpen else { return 0 }
+        side.setOpen(false)
+        return SideControlsView.closeDuration
+    }
     private let row = NSStackView()
     /// The item's view with side controls: the key and the controls in one row, on
     /// one key background when the design sits on a key, so the key itself grows.
@@ -183,7 +189,7 @@ class MusicBarItem: CustomButtonTouchBarItem, TearDownable {
         switch gesture {
         case .previous: NowPlaying.press(NX_KEYTYPE_PREVIOUS)
         case .next: NowPlaying.press(NX_KEYTYPE_NEXT)
-        case .playPause: NowPlaying.press(NX_KEYTYPE_PLAY)
+        case .playPause: MusicPlayer.playPause()
         case .side: sideControls?.toggle()
         case .full: NowPlayingPanel.shared.open(closeSide: closeSide)
         case .nothing: break

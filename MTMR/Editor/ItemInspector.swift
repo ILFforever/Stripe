@@ -186,6 +186,11 @@ struct ItemInspector: View {
                 BatteryPanelSection(item: item, preview: BatteryPanelPreviewModel.shared)
             }
         }
+        if item.type == "claude" {
+            InspectorGroup(title: "Claude Code Hooks", symbol: "link") {
+                ClaudeHooksSection()
+            }
+        }
         if let page = item.info.performancePage {
             InspectorGroup(title: page == .gpu ? "GPU Page" : page == .cpu ? "CPU Page" : "Performance Page",
                            symbol: "rectangle.split.3x1") {
@@ -329,7 +334,7 @@ struct ItemInspector: View {
     private var header: some View {
         HStack(spacing: 12) {
             // Drawn like a key on the bar.
-            Image(systemName: item.displaySymbol)
+            ItemGlyph(item.displaySymbol)
                 .font(.system(size: 20))
                 .foregroundColor(.white)
                 .frame(width: 44, height: 44)
@@ -437,6 +442,12 @@ struct ItemInspector: View {
                 }
                 .pickerStyle(.segmented).labelsHidden().fixedSize()
             }
+        case let .app(suggested, fallback):
+            FieldRow(label: field.label, help: field.help) {
+                AppPicker(suggested: suggested, fallback: fallback,
+                          value: Binding(get: { item[string: field.path] ?? fallback },
+                                         set: { item[string: field.path] = $0 == fallback ? nil : $0 }))
+            }
         }
     }
 
@@ -444,7 +455,7 @@ struct ItemInspector: View {
     /// without a box of their own go under the item's name.
     private var fieldSections: [(title: String, symbol: String, fields: [FieldSpec])] {
         var sections: [(title: String, symbol: String, fields: [FieldSpec])] = []
-        for field in item.info.fields {
+        for field in item.info.fields.map(fromDeck) {
             let title = field.section ?? item.info.name
             if let index = sections.firstIndex(where: { $0.title == title }) {
                 sections[index].fields.append(field)
@@ -457,6 +468,25 @@ struct ItemInspector: View {
             }
         }
         return sections
+    }
+
+    /// A card's layout falls back to its deck's, so what the deck has set
+    /// stands in for an unset value.
+    private func fromDeck(_ field: FieldSpec) -> FieldSpec {
+        guard item.type == "card", field.section == "Layout", let deck = item.document?.parent(of: item) else { return field }
+        let deckField = deck.info.fields.first { $0.path == field.path }
+        var field = field
+        switch (field.kind, deckField?.kind) {
+        case let (.number, .number(placeholder)?):
+            field.kind = .number(placeholder: deck[number: field.path].map { String(format: "%g", $0) } ?? placeholder)
+        case let (.toggle, .toggle(defaultValue)?):
+            field.kind = .toggle(default: deck[bool: field.path] ?? defaultValue)
+        case let (.segments(choices, _), .segments(_, fallback)?):
+            field.kind = .segments(choices, fallback: deck[string: field.path] ?? fallback)
+        default:
+            break
+        }
+        return field
     }
 
     // Bindings into the item's JSON; empty values remove the key.
@@ -841,7 +871,7 @@ struct ActionsEditor: View {
     private var hasBuiltInAction: Bool {
         ["escape", "delete", "volumeUp", "volumeDown", "mute", "play", "next", "previous", "brightnessUp",
          "brightnessDown", "sleep", "displaySleep", "cpu", "dnd", "nightShift", "darkMode", "close", "battery", "music",
-         "pomodoro", "inputsource", "illuminationUp", "illuminationDown", "exitTouchbar"].contains(item.type)
+         "pomodoro", "claude", "inputsource", "illuminationUp", "illuminationDown", "exitTouchbar"].contains(item.type)
     }
 
     private func actionCard(_ index: Int) -> some View {
@@ -1278,18 +1308,8 @@ struct ContainerItemsEditor: View {
                     .fixedSize()
                     .padding(.vertical, 8)
             } else {
-                Menu {
-                    ForEach(ItemCatalog.categories, id: \.self) { category in
-                        Menu(category) {
-                            ForEach(ItemCatalog.all.filter { $0.category == category && !$0.isContainer }, id: \.type) { info in
-                                Button(action: { add(info.type) }) { Label(info.name, systemImage: info.symbol) }
-                            }
-                        }
-                    }
-                } label: {
-                    Label("Add Item", systemImage: "plus")
-                }
-                .fixedSize()
+                AddItemButton(add: add)
+                    .fixedSize()
                 .padding(.vertical, 8)
             }
         }
@@ -1588,7 +1608,7 @@ private struct ChildRow: View {
         HStack(spacing: 8) {
             Button(action: open) {
                 HStack(spacing: 8) {
-                    Image(systemName: child.displaySymbol).foregroundColor(.accentColor).frame(width: 18)
+                    ItemGlyph(child.displaySymbol).foregroundColor(.accentColor).frame(width: 18)
                     Text(child.displayName)
                     Image(systemName: "chevron.right").font(.caption).foregroundColor(.secondary)
                     Spacer()

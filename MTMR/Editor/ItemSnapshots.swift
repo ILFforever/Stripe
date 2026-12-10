@@ -349,7 +349,8 @@ final class ContainerPreviewModel: ObservableObject {
 }
 
 /// Pictures of a deck's cards, one each, as they show on the bar: each card is
-/// built as a deck of one (in the deck's own background and shape) off the bar.
+/// built as a deck of one (in the deck's own background and shape) off the bar,
+/// each as wide as it is when it's on top.
 final class DeckPreviewModel: ObservableObject {
     /// The last pictures taken, shared: opening another card of the same deck
     /// makes a new preview, which starts from these instead of blank.
@@ -419,8 +420,9 @@ final class DeckPreviewModel: ObservableObject {
 
     private func snap(_ bars: [(id: UUID, view: NSView)], settled: Bool) {
         var pictures: [UUID: NSImage] = [:]
+        // On the bar the slot is as wide as the card on top, so each card is pictured
+        // at its own width (a widget that has shown since may have made it wider).
         for bar in bars where settled || images[bar.id] == nil {
-            // A widget that has shown since may have made its card wider.
             if let deck = bar.view.subviews.first {
                 let width = max(deck.intrinsicContentSize.width, 1)
                 if width != bar.view.frame.width {

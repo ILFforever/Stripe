@@ -15,10 +15,14 @@
 //  first item whose identifier contains NAME, e.g. "tap battery"), "press NAME"
 //  (hold down the first button whose identifier or title contains NAME, to see
 //  its pressed color), "release" (let go of every held button), "battery" (open
-//  the battery panel; "battery left" puts its back chevron on the left).
+//  the battery panel; "battery left" puts its back chevron on the left), "claude"
+//  (open the Claude panel; "claude commands" / "claude stats" on that page;
+//  "claude waiting" / "working" / "done" / "idle" plays that mood for a while;
+//  "claude cli" / "claude desktop" picks whose plan usage Stats shows).
 //
 
 import Cocoa
+import SwiftUI
 import os
 
 enum DebugHooks {
@@ -152,6 +156,32 @@ enum DebugHooks {
             var options = (items.first { $0 is BatteryBarItem } as? BatteryBarItem)?.panelOptions ?? BatteryPanelOptions()
             if command == "battery left" { options.closeSide = .left }
             BatteryPanel.shared.open(options: options)
+        case let picker where picker.hasPrefix("picker"):
+            // "picker [search]": the Add Item picker in a window of its own, for a screenshot.
+            let window = NSPanel(contentRect: NSRect(x: 200, y: 300, width: 300, height: 420),
+                                 styleMask: [.titled, .closable], backing: .buffered, defer: false)
+            window.title = "Add Item"
+            window.contentView = NSHostingView(rootView: AddItemPicker(initialQuery: String(picker.dropFirst(7))) { type in
+                log("picked \(type)")
+            })
+            window.isReleasedWhenClosed = false
+            window.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+        case "claude":
+            ClaudePanel.shared.open(options: ClaudeOptions(), side: .right)
+        case let claude where claude.hasPrefix("claude "):
+            // "claude waiting|working|done|idle": play that mood, as Claude Buddy's Preview menu does;
+            // "claude commands|stats|status" opens the panel on that page.
+            let arg = String(claude.dropFirst(7))
+            if let source = ClaudeUsageSource(rawValue: arg) {
+                // "claude cli" / "claude desktop": whose plan usage Stats shows.
+                ClaudeUsageSource.current = source
+            } else if let mood = ClaudeMood(rawValue: arg) {
+                ClaudeStatusModel.shared.startPreview(mood)
+            } else {
+                ClaudePanel.shared.open(options: ClaudeOptions(), side: .right)
+                ClaudePanel.shared.show(page: arg == "commands" ? .commands : arg == "stats" ? .stats : .status)
+            }
         case let add where add.hasPrefix("add "):
             // "add cpu", or "add saved:<id>" for a My Items entry: adds it to the end of the center, as a double-click in the library does.
             let editor = SettingsWindowController.shared

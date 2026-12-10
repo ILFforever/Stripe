@@ -538,12 +538,14 @@ enum FieldKind {
     case choice([String])
     /// A few named choices side by side; `fallback` is the one in effect when unset.
     case segments([(value: String, label: String)], fallback: String)
+    /// An app (its bundle id): known ones that are installed, or any other chosen from Applications.
+    case app(suggested: [(id: String, name: String)], fallback: String)
 }
 
 struct FieldSpec: Identifiable {
     let path: String
     let label: String
-    let kind: FieldKind
+    var kind: FieldKind
     /// A line under the label saying what it does, in plain words.
     var help: String? = nil
     /// The inspector box it goes in (the item's name when unset).
@@ -577,6 +579,7 @@ struct ItemTypeInfo {
         case "performance": return (design ?? "chip") == "chip" ? ("cpu", nil) : nil
         case "weather": return ("cloud.sun", "Built in, follows the weather")
         case "pomodoro": return ("timer", nil)
+        case "claude": return (ItemGlyph.claude, "Built in, Claude's mascot, animated")
         case "dnd": return ("moon", "Built in, filled while on")
         case "nightShift": return ("sun.haze", "Built in, filled while on")
         case "darkMode": return ("circle.lefthalf.filled", nil)
@@ -724,14 +727,18 @@ enum ItemCatalog {
         pair("volume", "Volume", "speaker.wave.2.fill", down: "volumeDown", up: "volumeUp", category: "Media"),
         simple("previous", "Previous", "backward.fill", "Media"),
         ItemTypeInfo(type: "play", name: "Play / Pause", symbol: "playpause.fill", category: "Media", defaults: [:],
-                     fields: [FieldSpec(path: "litWhilePlaying", label: "Lit while playing", kind: .choice(["pause", "play"]))]),
+                     fields: [FieldSpec(path: "litWhilePlaying", label: "Lit while playing", kind: .choice(["pause", "play"])),
+                              FieldSpec(path: "player", label: "Player", kind: .app(suggested: MusicPlayer.known, fallback: MusicPlayer.appleMusic),
+                                        help: "What play starts when nothing is loaded")]),
         simple("next", "Next", "forward.fill", "Media"),
         simple("volumeDown", "Volume Down", "speaker.wave.1", "Media"),
         simple("volumeUp", "Volume Up", "speaker.wave.3", "Media"),
         simple("mute", "Mute", "speaker.slash", "Media"),
         ItemTypeInfo(type: "music", name: "Now Playing", symbol: "music.note", category: "Media", defaults: [:],
                      fields: [FieldSpec(path: "refreshInterval", label: "Refresh every (s)", kind: .number(placeholder: "5")),
-                              FieldSpec(path: "disableMarquee", label: "Disable scrolling text", kind: .toggle(default: false))]),
+                              FieldSpec(path: "disableMarquee", label: "Disable scrolling text", kind: .toggle(default: false)),
+                              FieldSpec(path: "player", label: "Player", kind: .app(suggested: MusicPlayer.known, fallback: MusicPlayer.appleMusic),
+                                        help: "What play starts when nothing is loaded")]),
 
         // Status
         ItemTypeInfo(type: "timeButton", name: "Clock", symbol: "clock", category: "Status", defaults: ["formatTemplate": .string("HH:mm")],
@@ -772,6 +779,17 @@ enum ItemCatalog {
         ItemTypeInfo(type: "pomodoro", name: "Pomodoro", symbol: "timer", category: "Status", defaults: [:],
                      fields: [FieldSpec(path: "workTime", label: "Work (s)", kind: .number(placeholder: "1500")),
                               FieldSpec(path: "restTime", label: "Rest (s)", kind: .number(placeholder: "600"))]),
+        ItemTypeInfo(type: "claude", name: "Claude Code", symbol: ItemGlyph.claude, category: "Status", defaults: [:],
+                     fields: [FieldSpec(path: "design", label: "Design",
+                                        kind: .segments([("wide", "Wide"), ("compact", "Compact")], fallback: "wide"),
+                                        help: "Wide shows what Claude is doing; compact only the mascot and time"),
+                              FieldSpec(path: "usageFrom", label: "Plan usage from",
+                                        kind: .segments([("cli", "Claude Code"), ("desktop", "Claude app")], fallback: "cli"),
+                                        help: "They can be logged in to different accounts"),
+                              FieldSpec(path: "openWhenNeeded", label: "Open when Claude needs you", kind: .toggle(default: true),
+                                        help: "Shows Yes and No while Claude asks for permission"),
+                              FieldSpec(path: "runCommands", label: "Run slash commands right away", kind: .toggle(default: false),
+                                        help: "Off: the command is typed and you press Return")]),
 
         // System
         simple("dnd", "Do Not Disturb", "moon.fill", "System"),
@@ -828,6 +846,7 @@ enum ItemCatalog {
                                         help: "Across app switches and restarts", section: "Changing cards"),
                               FieldSpec(path: "rotate", label: "Turn to next card", kind: .number(placeholder: "Never"),
                                         help: "After inactive for (seconds)", section: "Changing cards")]
+                         + [ItemCatalog.rowAlignment(section: "Each card's row")]
                          + ItemCatalog.rowLayout(spacingPlaceholder: "8", paddingPlaceholder: "8", section: "Each card's row")),
         simple("close", "Close Folder", "chevron.left", "Containers"),
 
@@ -851,6 +870,12 @@ enum ItemCatalog {
                    section: section),
          FieldSpec(path: "padding", label: "Space at the ends", kind: .number(placeholder: paddingPlaceholder), help: "Points",
                    section: section)]
+    }
+
+    /// Where a card's row sits on it.
+    private static func rowAlignment(section: String) -> FieldSpec {
+        FieldSpec(path: "alignment", label: "Alignment",
+                  kind: .segments([("left", "Left"), ("center", "Middle"), ("right", "Right")], fallback: "center"), section: section)
     }
 
     private static func simple(_ type: String, _ name: String, _ symbol: String, _ category: String,
@@ -902,7 +927,10 @@ enum ItemCatalog {
     /// One card in a deck. Not in the library: cards are added from their deck.
     static let card = ItemTypeInfo(type: "card", name: "Card", symbol: "rectangle", category: "Containers", defaults: [:],
                                    fields: [FieldSpec(path: "title", label: "Name", kind: .text(placeholder: "Card"),
-                                                      help: "Shown only in Settings")])
+                                                      help: "Shown only in Settings")]
+                                       // Unset, each falls back to the deck's (the inspector shows its value).
+                                       + [rowAlignment(section: "Layout")]
+                                       + rowLayout(spacingPlaceholder: "8", paddingPlaceholder: "8", section: "Layout"))
 
     static func info(for type: String) -> ItemTypeInfo {
         if type == "card" { return card }

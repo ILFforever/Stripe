@@ -184,7 +184,7 @@ final class KeyBackgroundView: NSView {
 
 /// Previous, play/pause and next, as the side controls and the mini player show them.
 final class MediaKeysRow: NSStackView {
-    private let playPause = MediaKeyView(symbol: "play.fill") { NowPlaying.press(NX_KEYTYPE_PLAY) }
+    private let playPause = MediaKeyView(symbol: "play.fill") { MusicPlayer.playPause() }
     private let previous: MediaKeyView
     private let next: MediaKeyView
 
@@ -403,7 +403,7 @@ final class MiniPlayerBarItem: NSCustomTouchBarItem, TearDownable {
             if tapOpens == .full {
                 NowPlayingPanel.shared.open(closeSide: closeSide)
             } else {
-                NowPlaying.press(NX_KEYTYPE_PLAY)
+                MusicPlayer.playPause()
             }
         }
         view = controls
@@ -514,6 +514,7 @@ final class SideControlsView: NSView {
     private var collapseTimer: Timer?
     private(set) var isOpen = false
     static let openWidth: CGFloat = 122
+    static let closeDuration: TimeInterval = 0.18
 
     override init(frame: NSRect) {
         var bump: (() -> Void)?
@@ -556,7 +557,7 @@ final class SideControlsView: NSView {
         isOpen = open
         collapseTimer?.invalidate()
         NSAnimationContext.runAnimationGroup { context in
-            context.duration = open ? 0.22 : 0.18
+            context.duration = open ? 0.22 : SideControlsView.closeDuration
             context.allowsImplicitAnimation = true
             width.animator().constant = open ? SideControlsView.openWidth : 0
             animator().alphaValue = open ? 1 : 0

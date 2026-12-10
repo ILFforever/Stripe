@@ -319,7 +319,7 @@ struct ItemRow: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: item.displaySymbol)
+            ItemGlyph(item.displaySymbol)
                 .frame(width: 18)
                 .foregroundColor(.accentColor)
             Text(item.displayName).lineLimit(1)

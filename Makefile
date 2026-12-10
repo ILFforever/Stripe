@@ -79,7 +79,7 @@ $(HELPER): $(HELPER_SRC) Makefile
 	clang -dynamiclib -arch arm64 -arch x86_64 -mmacosx-version-min=$(MIN_MACOS) -isysroot $(SDK) \
 	    -fobjc-arc -O2 -framework Foundation $(HELPER_SRC) -o $@
 
-$(APP): $(BUILD)/$(APP_NAME) $(HELPER) $(SRC)/Info.plist $(SRC)/MTMR.entitlements
+$(APP): $(BUILD)/$(APP_NAME) $(HELPER) $(SRC)/Info.plist $(SRC)/MTMR.entitlements $(wildcard $(SRC)/Claude/hooks/*)
 	@rm -rf $(APP) && mkdir -p $(CONTENTS)/MacOS $(CONTENTS)/Resources
 	cp $(BUILD)/$(APP_NAME) $(CONTENTS)/MacOS/
 	@# Info.plist: substitute the Xcode build-setting variables.
@@ -99,6 +99,8 @@ $(APP): $(BUILD)/$(APP_NAME) $(HELPER) $(SRC)/Info.plist $(SRC)/MTMR.entitlement
 	done; iconutil -c icns $$iconset -o $(CONTENTS)/Resources/AppIcon.icns
 	cp $(SRC)/defaultPreset.json $(CONTENTS)/Resources/
 	cp -R $(SRC)/AppleScripts/ $(CONTENTS)/Resources/
+	@# Claude Code hooks the Claude item installs (shared with Claude Buddy).
+	mkdir -p $(CONTENTS)/Resources/ClaudeHooks && cp $(SRC)/Claude/hooks/* $(CONTENTS)/Resources/ClaudeHooks/
 	cp $(HELPER) $(CONTENTS)/Resources/
 	codesign --force --sign "$(SIGN_ID)" $(CONTENTS)/Resources/NowPlayingHelper.dylib
 	codesign --force --sign "$(SIGN_ID)" --entitlements $(SRC)/MTMR.entitlements $(APP)

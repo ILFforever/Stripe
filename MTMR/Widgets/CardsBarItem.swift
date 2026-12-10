@@ -11,17 +11,26 @@
 //
 //    { "type": "cards",
 //      "cards": [[{ "type": "previous" }, { "type": "play" }, { "type": "next" }],
-//                { "title": "System", "when": { "app": "Xcode" }, "background": "#333333",
+//                { "title": "System", "when": { "app": "Xcode" }, "background": "#333333", "alignment": "left",
 //                  "items": [{ "type": "cpu" }, { "type": "battery" }] }],
 //      "direction": "across", "loop": false, "remember": true, "rotate": 30, "tick": true,
-//      "dividers": false, "spacing": 8, "itemWidth": 40, "padding": 8,
+//      "alignment": "center", "dividers": false, "spacing": 8, "itemWidth": 40, "padding": 8,
 //      "background": "#444444", "glass": true, "width": 200 }
 //
 //  A card is a list of items, or an object with its own title (for Settings),
-//  "when" and look. With no "width" the slot is as wide as its widest card that's showing.
+//  "when", look and row layout (alignment, dividers, spacing, itemWidth, padding),
+//  each over the deck's. With no "width" the slot is as wide as the card on top, and
+//  resizes as a swipe brings the next one forward.
 //
 
 import Cocoa
+
+/// An item that can open out (Now Playing's side controls) and folds back before
+/// its card is swiped away, so the deck isn't left as wide as the opened item.
+protocol Contracting {
+    /// Folds the item back; how long that takes, 0 when it wasn't open.
+    func contract() -> TimeInterval
+}
 
 class CardsBarItem: NSCustomTouchBarItem, TearDownable {
     private var cards: [[(item: NSTouchBarItem, definition: BarItemDefinition)]] = []
@@ -49,7 +58,9 @@ class CardsBarItem: NSCustomTouchBarItem, TearDownable {
         self.options = options
         conditions = definitions.map { $0.when }
         var looks: [CardsView.Look] = []
+        var rows: [CardRow] = []
         for card in definitions {
+            let row = card.row.over(options.row)
             var items: [(item: NSTouchBarItem, definition: BarItemDefinition)] = []
             var place: [Int] = []
             for (index, child) in card.items.enumerated() {
@@ -61,7 +72,7 @@ class CardsBarItem: NSCustomTouchBarItem, TearDownable {
                 }
                 ClusterBarItem.placeOnSharedBackground(item, definition: child)
                 CardsBarItem.placeOnCard(item, definition: child)
-                if let itemWidth = options.itemWidth {
+                if let itemWidth = row.itemWidth {
                     view.widthAnchor.constraint(greaterThanOrEqualToConstant: itemWidth).isActive = true
                 }
                 items.append((item, child))
@@ -73,14 +84,20 @@ class CardsBarItem: NSCustomTouchBarItem, TearDownable {
             let parameters = definition.additionalParameters.merging(card.look) { _, own in own }
             let (fill, glass, tint, radius) = ClusterBarItem.sharedBackground(parameters: parameters)
             looks.append(CardsView.Look(fill: fill, glass: glass, glassTint: tint, cornerRadius: radius))
+            rows.append(row)
         }
         memoryKey = ([definition.additionalParameters[.align].map { "\($0)" } ?? ""]
             + definitions.map { $0.items.map { $0.typeName }.joined(separator: ",") }).joined(separator: "|")
-        cardsView = CardsView(cards: Array(zip(cards.map { $0.compactMap { $0.item.view } }, looks)), options: options)
+        cardsView = CardsView(cards: zip(cards, zip(looks, rows)).map { (views: $0.compactMap { $0.item.view }, look: $1.0, row: $1.1) },
+                              options: options)
         super.init(identifier: identifier)
         view = cardsView
         updateVisibility()
         if options.remember, let card = CardsBarItem.remembered[memoryKey] { cardsView.start(at: card) }
+        cardsView.contract = { [weak self] card in
+            guard let self = self, self.cards.indices.contains(card) else { return 0 }
+            return self.cards[card].compactMap { ($0.item as? Contracting)?.contract() }.max() ?? 0
+        }
         cardsView.landed = { [weak self] card in
             guard let self = self, self.options.remember, CardsBarItem.remembered[self.memoryKey] != card else { return }
             CardsBarItem.remembered[self.memoryKey] = card
@@ -200,10 +217,15 @@ final class CardPlate: NSView {
 
     /// Thin lines between the items, as in a group.
     private let dividers: Bool
+    /// The space at its ends.
+    let padding: CGFloat
 
-    init(views: [NSView], look: CardsView.Look, spacing: CGFloat, dividers: Bool, outline: NSColor) {
+    /// `row` is the card's own layout over the deck's, with its spacing and padding filled in.
+    init(views: [NSView], look: CardsView.Look, row: CardRow, outline: NSColor) {
         let fill = look.fill, glass = look.glass, glassTint = look.glassTint, cornerRadius = look.cornerRadius
-        self.dividers = dividers
+        dividers = row.dividers ?? false
+        let padding = row.padding ?? 0
+        self.padding = padding
         self.outline = outline
         self.glass = glass
         self.glassTint = glassTint
@@ -216,13 +238,19 @@ final class CardPlate: NSView {
         layer?.masksToBounds = true
 
         stack.orientation = .horizontal
-        stack.spacing = spacing
+        stack.spacing = row.spacing ?? 0
         stack.translatesAutoresizingMaskIntoConstraints = false
         stack.wantsLayer = true
         addSubview(stack)
-        // Centered when it fits; when the slot is narrower (a set "width"),
-        // it starts at the left edge and the right is cut off.
-        let center = stack.centerXAnchor.constraint(equalTo: centerXAnchor)
+        // At the left or right, the padding in from that end, or in the middle.
+        // When the slot is narrower (a set "width"), the row starts at the left
+        // edge and the right is cut off.
+        let center: NSLayoutConstraint
+        switch row.alignment ?? .center {
+        case .left: center = stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: padding)
+        case .right: center = stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -padding)
+        case .center: center = stack.centerXAnchor.constraint(equalTo: centerXAnchor)
+        }
         center.priority = .defaultHigh
         let fullHeight = stack.heightAnchor.constraint(equalTo: heightAnchor)
         fullHeight.priority = .defaultHigh
@@ -327,6 +355,9 @@ final class CardsView: NSView {
     private var levels: Int { vertical ? 1 : 2 }
     /// Told the card the deck lands on after each move.
     var landed: ((Int) -> Void)?
+    /// Asked to fold back what's opened out on a card before it's moved away;
+    /// answers how long that takes (0 when nothing was open).
+    var contract: ((Int) -> TimeInterval)?
     /// When a finger last touched the deck, so rotating waits.
     private var lastTouch = Date.distantPast
     private(set) var current = 0
@@ -338,8 +369,17 @@ final class CardsView: NSView {
     private var animating = false
     /// The card a move in flight is heading for.
     private var heading = 0
-    /// The widest showing card, as of the last measure.
+    /// The slot's width now (part way there while it eases to a new card's width).
     private var measuredWidth: CGFloat = 0
+    /// The top card's width, as of the last measure: where the slot is heading.
+    private var targetWidth: CGFloat = 0
+    /// Eases the slot's width; and a shrink waiting for the move to land.
+    private var widthAnimation: Timer?
+    private var pendingShrink: DispatchWorkItem?
+    /// While a swipe grows the slot: the incoming card is at its full width from the
+    /// start and the others keep theirs, so the slot's edge uncovers the card instead
+    /// of every card stretching under its move.
+    private var growingMove = false
     /// Blurs whatever passes under the slot's left edge while cards move. Only on
     /// glass, where cards are frosted already; solid cards keep a clean edge.
     private let softEdge = NSView()
@@ -349,19 +389,21 @@ final class CardsView: NSView {
     /// Sizes, depths and timings, from the theme the deck was built with (and the deck's own padding).
     private let style: Theme.Deck
 
-    init(cards: [(views: [NSView], look: Look)], options: CardsOptions) {
+    init(cards: [(views: [NSView], look: Look, row: CardRow)], options: CardsOptions) {
         loop = options.loop
         self.options = options
         vertical = options.direction != .across
         axis = options.direction == .across ? CGPoint(x: 1, y: 0) : options.direction == .up ? CGPoint(x: 0, y: -1) : CGPoint(x: 0, y: 1)
         var style = Theme.current.deck
-        if let padding = options.padding { style.padding = padding }
+        if let padding = options.row.padding { style.padding = padding }
         self.style = style
         blursEdge = cards.contains { $0.look.glass }
         shown = cards.map { _ in true }
-        plates = cards.map {
-            CardPlate(views: $0.views, look: $0.look, spacing: options.spacing ?? style.padding, dividers: options.dividers,
-                      outline: style.outline)
+        plates = cards.map { card -> CardPlate in
+            var row = card.row
+            row.padding = row.padding ?? style.padding
+            row.spacing = row.spacing ?? style.padding
+            return CardPlate(views: card.views, look: card.look, row: row, outline: style.outline)
         }
         super.init(frame: .zero)
         wantsLayer = true
@@ -391,7 +433,8 @@ final class CardsView: NSView {
         edgeMask.colors = [NSColor.clear.cgColor, NSColor.black.cgColor, NSColor.black.cgColor]
         layer?.mask = edgeMask
 
-        measuredWidth = widestShowingCard()
+        measuredWidth = topCardWidth()
+        targetWidth = measuredWidth
 
         // In debug runs, every raw touch is logged too, to see what the Touch Bar reports.
         if DebugHooks.isEnabled { allowedTouchTypes = [.direct] }
@@ -408,7 +451,7 @@ final class CardsView: NSView {
     // MARK: Size
 
     override var intrinsicContentSize: NSSize {
-        NSSize(width: measuredWidth + 2 * style.padding + (vertical ? 0 : leadInset + trailInset), height: ItemStyle.barHeight)
+        NSSize(width: measuredWidth + (vertical ? 0 : leadInset + trailInset), height: ItemStyle.barHeight)
     }
 
     /// Room beside the top card, only where something can show: on the dealt side
@@ -420,13 +463,15 @@ final class CardsView: NSView {
         visibleCards.count > 1 ? edgeStep * CGFloat(min(visibleCards.count - 1, levels)) + (vertical ? 0 : 1) : 0
     }
 
-    /// The widest showing card's row. Its laid-out width once it has one (safe to
-    /// read during layout); before the first layout, its fitting size.
-    private func widestShowingCard() -> CGFloat {
-        plates.indices.filter { shown[$0] }.map { index -> CGFloat in
-            let stack = plates[index].stack
-            return stack.frame.width > 0 ? stack.frame.width : stack.fittingSize.width
-        }.max() ?? 0
+    /// The top card (or the first showing, if it's hidden): its row and the space at
+    /// its ends. The row's laid-out width once it has one (a row keeps its own width,
+    /// even on a narrower slot, so this is safe to read during layout); before the
+    /// first layout, its fitting size.
+    private func topCardWidth() -> CGFloat {
+        let index = shown.indices.contains(current) && shown[current] ? current : (visibleCards.first ?? -1)
+        guard plates.indices.contains(index) else { return 0 }
+        let stack = plates[index].stack
+        return (stack.frame.width > 0 ? stack.frame.width : stack.fittingSize.width) + 2 * plates[index].padding
     }
 
     /// Which of the top card's items is at `x` (in the deck's coordinates), by its place in the card's row.
@@ -440,19 +485,62 @@ final class CardsView: NSView {
         return nil
     }
 
-    /// A card's row was laid out: resize the slot now if the widest row changed,
+    /// A card's row was laid out: resize the slot now if the top card's row changed,
     /// so it grows with an animated row instead of jumping after it.
     func rowLaidOut() {
         remeasure()
     }
 
-    /// Resizes the slot when the widest showing card changed (an item hidden or
-    /// shown, or a readout's text grew).
-    private func remeasure() {
-        let width = widestShowingCard()
-        guard width != measuredWidth else { return }
-        measuredWidth = width
-        invalidateIntrinsicContentSize()
+    /// Resizes the slot when the top card's width changed (another card came to the
+    /// top, an item was hidden or shown, or a readout's text grew).
+    ///
+    /// `afterMove`: a swipe changed the top card and the cards take that long to
+    /// move. A wider card grows the slot along with its move; a narrower one keeps
+    /// the room until it has landed, then the slot eases in, so the bar beside it
+    /// doesn't jump mid-swipe.
+    private func remeasure(afterMove move: TimeInterval? = nil) {
+        let width = topCardWidth()
+        guard width != targetWidth else { return }
+        targetWidth = width
+        pendingShrink?.cancel()
+        pendingShrink = nil
+        guard let move = move else {
+            widthAnimation?.invalidate()
+            widthAnimation = nil
+            measuredWidth = width
+            invalidateIntrinsicContentSize()
+            return
+        }
+        if width > measuredWidth {
+            growingMove = true
+            needsLayout = true
+            easeWidth(to: width, over: move)
+        } else {
+            let shrink = DispatchWorkItem { [weak self] in self?.easeWidth(to: width, over: 0.3) }
+            pendingShrink = shrink
+            DispatchQueue.main.asyncAfter(deadline: .now() + move + 0.15, execute: shrink)
+        }
+    }
+
+    /// Eases the slot's width to `target` (fast, then settling), relaying out the bar
+    /// each frame, as an item that opens out does.
+    private func easeWidth(to target: CGFloat, over duration: TimeInterval) {
+        widthAnimation?.invalidate()
+        let start = measuredWidth
+        let began = CACurrentMediaTime()
+        let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] timer in
+            guard let self = self else { timer.invalidate(); return }
+            let progress = min(1, (CACurrentMediaTime() - began) / max(duration, 0.01))
+            let eased = 1 - pow(1 - progress, 3)
+            self.measuredWidth = start + (target - start) * CGFloat(eased)
+            self.invalidateIntrinsicContentSize()
+            if progress >= 1 {
+                timer.invalidate()
+                self.widthAnimation = nil
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        widthAnimation = timer
     }
 
     /// The top card's size along the way the deck moves.
@@ -697,7 +785,12 @@ final class CardsView: NSView {
 
     override func layout() {
         super.layout()
-        for plate in plates {
+        for (index, plate) in plates.enumerated() {
+            if growingMove, options.direction == .across {
+                // The incoming card at the width the slot is growing to; the rest stay as they were.
+                if index == current { plate.frame = NSRect(x: leadInset, y: 0, width: targetWidth, height: bounds.height) }
+                continue
+            }
             switch options.direction {
             case .across: plate.frame = NSRect(x: leadInset, y: 0, width: cardLength, height: bounds.height)
             case .up: plate.frame = NSRect(x: 0, y: trailInset, width: bounds.width, height: cardLength)
@@ -813,7 +906,11 @@ final class CardsView: NSView {
 
     /// `moved` is how far the finger has gone since it touched down.
     private func touchMoved(_ moved: CGPoint) {
-        if !swiping, abs(moved.x) >= 4 { swiping = true }
+        if !swiping, abs(moved.x) >= 4 {
+            swiping = true
+            // Folds back while the finger drags, so the deck is narrow again by the time the card changes.
+            _ = contract?(current)
+        }
         if swiping { drag(to: moved.x) }
     }
 
@@ -891,7 +988,19 @@ final class CardsView: NSView {
     func advance(_ step: Int) {
         guard visibleCards.count > 1 else { return }
         finishMove()
-        move(step: step)
+        afterContracting { $0.move(step: step) }
+    }
+
+    /// Folds back what's opened out on the top card, then does `then`.
+    private func afterContracting(_ then: @escaping (CardsView) -> Void) {
+        let wait = contract?(current) ?? 0
+        guard wait > 0 else { then(self); return }
+        let card = current
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
+            // A touch in the meantime has taken over.
+            guard let self = self, self.current == card, !self.animating, self.offset == 0 else { return }
+            then(self)
+        }
     }
 
     /// Turns to a card several away the same way: the cards in between go at
@@ -900,6 +1009,7 @@ final class CardsView: NSView {
         let cards = visibleCards
         guard let target = cards.firstIndex(of: index), let from = cards.firstIndex(of: current), target != from else { return }
         let step = target > from ? 1 : -1
+        _ = contract?(current)
         for _ in 0 ..< abs(target - from) {
             finishMove()
             move(step: step, quiet: true)
@@ -921,6 +1031,7 @@ final class CardsView: NSView {
 
         if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, incoming != nil {
             apply(to)
+            remeasure()
             let fade = CABasicAnimation(keyPath: "opacity")
             fade.fromValue = 0.4
             fade.toValue = 1
@@ -939,6 +1050,8 @@ final class CardsView: NSView {
         heading = current
         if incoming != nil { showSoftEdge(true) }
         let duration = incoming == nil ? 0.32 : quick ? 0.32 : style.duration
+        // The slot takes the incoming card's width: growing with it, or shrinking once it lands.
+        if incoming != nil { remeasure(afterMove: duration) }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         CATransaction.setCompletionBlock { [weak self] in
@@ -1033,6 +1146,10 @@ final class CardsView: NSView {
 
     private func endMove() {
         animating = false
+        if growingMove {
+            growingMove = false
+            needsLayout = true
+        }
         offset = 0
         apply(poses(dragging: 0))
         showSoftEdge(false)
@@ -1043,6 +1160,7 @@ final class CardsView: NSView {
     func start(at index: Int) {
         guard shown.indices.contains(index), shown[index], index != current, !animating else { return }
         current = index
+        remeasure()
         needsLayout = true
     }
 
@@ -1050,10 +1168,12 @@ final class CardsView: NSView {
     /// (a looping deck just carries on). Waits while a finger has been on the deck lately.
     func rotate(pausedFor seconds: TimeInterval) {
         guard visibleCards.count > 1, !animating, offset == 0, Date().timeIntervalSince(lastTouch) >= seconds else { return }
-        if neighbor(1) != nil {
-            move(step: 1, quiet: true)
-        } else if let first = visibleCards.first {
-            show(card: first)
+        afterContracting { deck in
+            if deck.neighbor(1) != nil {
+                deck.move(step: 1, quiet: true)
+            } else if let first = deck.visibleCards.first {
+                deck.show(card: first)
+            }
         }
     }
 
