@@ -22,7 +22,7 @@ import IOKit
 final class BluetoothBarItem: CustomButtonTouchBarItem, TearDownable {
     private let showLowest: Bool
     private let closeSide: Align
-    private var timer: Timer?
+    private var timer: RepeatingTimer?
     private var devices: [BluetoothBatteries.Device] = []
 
     init(identifier: NSTouchBarItem.Identifier, showLowest: Bool, refreshInterval: TimeInterval, closeSide: Align) {
@@ -30,10 +30,7 @@ final class BluetoothBarItem: CustomButtonTouchBarItem, TearDownable {
         self.closeSide = closeSide
         super.init(identifier: identifier, title: "")
         actions.append(ItemAction(trigger: .singleTap) { [weak self] in self?.openList() })
-        let timer = Timer(timeInterval: max(refreshInterval, 30), repeats: true) { [weak self] _ in self?.reload() }
-        timer.tolerance = 10
-        RunLoop.main.add(timer, forMode: .common)
-        self.timer = timer
+        timer = RepeatingTimer(interval: max(refreshInterval, 30)) { [weak self] in self?.reload() }
         show()
         reload()
     }

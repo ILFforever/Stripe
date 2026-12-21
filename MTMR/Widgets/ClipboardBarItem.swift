@@ -61,7 +61,7 @@ final class ClipboardHistory {
 
     private(set) var entries: [String] = []
     private let limit = 20
-    private var timer: Timer?
+    private var timer: RepeatingTimer?
     private var lastChange = -1
 
     /// Copies apps ask clipboard managers to leave alone (nspasteboard.org).
@@ -71,10 +71,8 @@ final class ClipboardHistory {
     func start() {
         guard timer == nil else { return }
         check()
-        let timer = Timer(timeInterval: 0.75, repeats: true) { [weak self] _ in self?.check() }
-        timer.tolerance = 0.25
-        RunLoop.main.add(timer, forMode: .common)
-        self.timer = timer
+        // Paused while the displays sleep; checks at once on waking.
+        timer = RepeatingTimer(interval: 0.75, tolerance: 0.25, common: true) { [weak self] in self?.check() }
     }
 
     func check() {

@@ -20,7 +20,7 @@ final class DiskBarItem: CustomButtonTouchBarItem, TearDownable {
 
     private let path: String
     private let show: Show
-    private var timer: Timer?
+    private var timer: RepeatingTimer?
     private let queue = DispatchQueue(label: "com.ilfforever.stripe.disk", qos: .utility)
 
     init(identifier: NSTouchBarItem.Identifier, path: String, show: Show, refreshInterval: TimeInterval) {
@@ -32,10 +32,7 @@ final class DiskBarItem: CustomButtonTouchBarItem, TearDownable {
         actions.append(ItemAction(trigger: .singleTap) {
             if let url = URL(string: "x-apple.systempreferences:com.apple.settings.Storage") { NSWorkspace.shared.open(url) }
         })
-        let timer = Timer(timeInterval: max(refreshInterval, 5), repeats: true) { [weak self] _ in self?.refresh() }
-        timer.tolerance = 1
-        RunLoop.main.add(timer, forMode: .common)
-        self.timer = timer
+        timer = RepeatingTimer(interval: max(refreshInterval, 5)) { [weak self] in self?.refresh() }
         refresh()
     }
 

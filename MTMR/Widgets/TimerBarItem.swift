@@ -147,7 +147,7 @@ final class TimerClock {
         didSet { NotificationCenter.default.post(name: TimerClock.didChange, object: nil) }
     }
 
-    private var ticker: Timer?
+    private var ticker: RepeatingTimer?
 
     func start(seconds: TimeInterval) {
         state = .counting(end: Date().addingTimeInterval(seconds), total: max(seconds, 1))
@@ -175,34 +175,31 @@ final class TimerClock {
         tick()
     }
 
-    /// Redraws once a second while running, on the second, and ends a countdown.
+    /// While running, redraws once a second (in step with when it started or
+    /// resumed, so the shown second changes on time) and ends a countdown. The
+    /// timer pauses while the displays sleep and catches up on waking; the
+    /// countdown itself goes by the clock, so it still ends on time.
     private func tick() {
         ticker?.invalidate()
         ticker = nil
-        let next: TimeInterval
         switch state {
-        case let .counting(end, _):
-            let left = end.timeIntervalSinceNow
-            if left <= 0.05 {
-                state = .done
-                NSSound(named: "Glass")?.play()
-                return
-            }
-            next = left - floor(left) // when the shown second changes
-        case let .stopwatch(start):
-            let elapsed = -start.timeIntervalSinceNow
-            next = ceil(elapsed + 0.001) - elapsed
+        case .counting, .stopwatch:
+            // Also while a finger is on the bar.
+            ticker = RepeatingTimer(interval: 1, tolerance: 0.05, common: true) { [weak self] in self?.fire() }
         default:
             return
         }
-        let timer = Timer(timeInterval: max(next, 0.05), repeats: false) { [weak self] _ in
-            NotificationCenter.default.post(name: TimerClock.didChange, object: nil)
-            self?.tick()
+    }
+
+    private func fire() {
+        if case let .counting(end, _) = state, end.timeIntervalSinceNow <= 0.05 {
+            ticker?.invalidate()
+            ticker = nil
+            state = .done
+            NSSound(named: "Glass")?.play()
+            return
         }
-        timer.tolerance = 0.05
-        // Also while a finger is on the bar.
-        RunLoop.main.add(timer, forMode: .common)
-        ticker = timer
+        NotificationCenter.default.post(name: TimerClock.didChange, object: nil)
     }
 
     /// "4:05", or "1:02:05" from an hour. A countdown rounds `up` (it shows
