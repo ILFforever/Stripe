@@ -875,7 +875,7 @@ struct ActionsEditor: View {
         ["escape", "delete", "volumeUp", "volumeDown", "mute", "play", "next", "previous", "brightnessUp",
          "brightnessDown", "sleep", "displaySleep", "cpu", "dnd", "nightShift", "darkMode", "close", "battery", "music",
          "pomodoro", "claude", "inputsource", "illuminationUp", "illuminationDown", "exitTouchbar",
-         "caffeinate", "timer", "audioOutput", "disk", "clipboard"].contains(item.type)
+         "caffeinate", "timer", "audioOutput", "disk", "clipboard", "windowSnap"].contains(item.type)
     }
 
     private func actionCard(_ index: Int) -> some View {

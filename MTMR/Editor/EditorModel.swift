@@ -583,6 +583,7 @@ struct ItemTypeInfo {
         case "audioOutput": return ("hifispeaker", "Built in, follows the output device")
         case "disk": return ("internaldrive", nil)
         case "clipboard": return ("doc.on.clipboard", nil)
+        case "windowSnap": return ("rectangle.lefthalf.inset.filled", "Built in, follows where it moves the window")
         case "claude": return (ItemGlyph.claude, "Built in, Claude's mascot, animated")
         case "dnd": return ("moon", "Built in, filled while on")
         case "caffeinate": return ("cup.and.saucer", "Built in, filled while on")
@@ -728,6 +729,18 @@ enum ItemCatalog {
         pair("keyboardLight", "Keyboard Light", "light.max", down: "illuminationDown", up: "illuminationUp"),
         simple("illuminationDown", "Keyboard Light Down", "light.min", "Keys"),
         simple("illuminationUp", "Keyboard Light Up", "light.max", "Keys"),
+        // All four window keys in a group, then one key that's set to any of them.
+        ItemTypeInfo(type: templatePrefix + "windowSnapping", name: "Window Snapping", symbol: "rectangle.split.2x1",
+                     category: "Keys", defaults: [:], fields: [],
+                     template: ["type": .string("cluster"), "dividers": .bool(true), "itemWidth": .number(44), "cornerRadius": .number(8),
+                                "items": .array(WindowSnap.Target.allCases.map {
+                                    .object(["type": .string("windowSnap"), "to": .string($0.rawValue)])
+                                })]),
+        ItemTypeInfo(type: "windowSnap", name: "Window Snap", symbol: "rectangle.lefthalf.inset.filled", category: "Keys",
+                     defaults: ["to": .string("left")],
+                     fields: [FieldSpec(path: "to", label: "Moves the front window to",
+                                        kind: .segments(WindowSnap.Target.allCases.map { ($0.rawValue, $0.name) }, fallback: "left"),
+                                        help: "Needs the Accessibility permission")]),
 
         // Media
         // The ready-made groups first, then each key on its own.

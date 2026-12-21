@@ -93,6 +93,10 @@ private enum ScreenshotKeys: String, CodingKey {
     case nativeBar, tap, hold, saveTo, delay, sound
 }
 
+private enum WindowSnapKeys: String, CodingKey {
+    case to
+}
+
 class SupportedTypesHolder {
     private var supportedTypes: [String: ParametersDecoder] = [
         "escape": { _ in (
@@ -272,6 +276,23 @@ class SupportedTypesHolder {
                     Action(trigger: .singleTap, value: .custom(closure: { capture.run(tap) })),
                     Action(trigger: .longTap, value: .custom(closure: { capture.run(hold) })),
                 ],
+                legacyAction: .none,
+                legacyLongAction: .none,
+                parameters: symbol.map { [.image: .image(source: $0)] } ?? [:]
+            )
+        },
+
+        // Moves the front window (WindowSnap): "to" is "left" (default),
+        // "right", "full" or "nextDisplay".
+        "windowSnap": { decoder in
+            let c = try? decoder.container(keyedBy: WindowSnapKeys.self)
+            let target = ((try? c?.decodeIfPresent(String.self, forKey: .to)) ?? nil).flatMap(WindowSnap.Target.init) ?? .left
+            let symbol = NSImage(systemSymbolName: target.symbol, accessibilityDescription: target.name)?
+                .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 16, weight: .regular))
+            symbol?.isTemplate = true
+            return (
+                item: .staticButton(title: ""),
+                actions: [Action(trigger: .singleTap, value: .custom(closure: { WindowSnap.snap(target) }))],
                 legacyAction: .none,
                 legacyLongAction: .none,
                 parameters: symbol.map { [.image: .image(source: $0)] } ?? [:]
