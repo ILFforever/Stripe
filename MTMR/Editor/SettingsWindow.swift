@@ -117,9 +117,52 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         return CGPoint(x: point.x, y: content.bounds.height - point.y)
     }
 
+    private lazy var undoManager = DocumentUndoManager(document: document)
+
+    /// ⌘Z and ⇧⌘Z (Edit › Undo and Redo) reach the document through the window.
+    func windowWillReturnUndoManager(_ window: NSWindow) -> UndoManager? {
+        undoManager.window = window
+        return undoManager
+    }
+
     func windowWillClose(_: Notification) {
         document.flushSave()
         snapshots.stop()
         NSApp.setActivationPolicy(.accessory)
+    }
+}
+
+/// The Settings window's undo manager. While a text field is being edited, ⌘Z
+/// undoes its typing as usual; anywhere else, or once the field has nothing left
+/// to undo, it undoes the document's last change, like the header's buttons.
+final class DocumentUndoManager: UndoManager {
+    private weak var document: PresetDocument?
+    weak var window: NSWindow?
+
+    init(document: PresetDocument) {
+        self.document = document
+        super.init()
+        // Single-line fields keep their typing in their own undo manager, but a
+        // multi-line text view registers it here. Those steps outlive the edit,
+        // so they're dropped when it ends, or ⌘Z elsewhere would replay them.
+        NotificationCenter.default.addObserver(self, selector: #selector(textEnded),
+                                               name: NSText.didEndEditingNotification, object: nil)
+    }
+
+    @objc private func textEnded(_: Notification) {
+        removeAllActions()
+    }
+
+    private var editingText: Bool { window?.firstResponder is NSTextView }
+
+    override var canUndo: Bool { (editingText && super.canUndo) || document?.canUndo == true }
+    override var canRedo: Bool { (editingText && super.canRedo) || document?.canRedo == true }
+
+    override func undo() {
+        if editingText && super.canUndo { super.undo() } else { document?.undo() }
+    }
+
+    override func redo() {
+        if editingText && super.canRedo { super.redo() } else { document?.redo() }
     }
 }

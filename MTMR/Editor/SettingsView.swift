@@ -179,10 +179,12 @@ struct SettingsView: View {
             HStack(spacing: 2) {
                 Button(action: document.undo) { Image(systemName: "arrow.uturn.backward") }
                     .disabled(!document.canUndo)
-                    .help("Undo")
+                    .help("Undo (⌘Z)")
+                    .accessibilityLabel("Undo")
                 Button(action: document.redo) { Image(systemName: "arrow.uturn.forward") }
                     .disabled(!document.canRedo)
-                    .help("Redo")
+                    .help("Redo (⇧⌘Z)")
+                    .accessibilityLabel("Redo")
             }
             Menu {
                 Button("Open Preset File in Text Editor", action: openInEditor)
