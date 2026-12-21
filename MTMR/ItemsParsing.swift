@@ -366,6 +366,7 @@ enum ItemType: Decodable {
     case swipe(direction: String, fingers: Int, minOffset: Float, sourceApple: SourceProtocol?, sourceBash: SourceProtocol?)
     case upnext(from: Double, to: Double, maxToShow: Int, autoResize: Bool)
     case claude(options: ClaudeOptions)
+    case caffeinate(display: Bool, minutes: Double?)
 
     private enum CodingKeys: String, CodingKey {
         case type
@@ -408,6 +409,7 @@ enum ItemType: Decodable {
         case design, colors
         case dividers, spacing, itemWidth, padding
         case openWhenNeeded, runCommands, usageFrom, player
+        case display, minutes
     }
 
     enum ItemTypeRaw: String, Decodable {
@@ -439,6 +441,7 @@ enum ItemType: Decodable {
         case swipe
         case upnext
         case claude
+        case caffeinate
     }
 
     init(from decoder: Decoder) throws {
@@ -629,7 +632,18 @@ enum ItemType: Decodable {
             let autoResize = try container.decodeIfPresent(Bool.self, forKey: .autoResize) ?? false
             let interval = try container.decodeIfPresent(Double.self, forKey: .refreshInterval) ?? 60.0
             self = .upnext(from: from, to: to, maxToShow: maxToShow, autoResize: autoResize)
+
+        case .caffeinate:
+            let display = try container.decodeIfPresent(Bool.self, forKey: .display) ?? true
+            let minutes = try ItemType.number(container, .minutes).flatMap { $0 > 0 ? $0 : nil }
+            self = .caffeinate(display: display, minutes: minutes)
         }
+    }
+
+    /// A number the editor may have written as text ("5"), or as a number.
+    private static func number(_ container: KeyedDecodingContainer<CodingKeys>, _ key: CodingKeys) throws -> Double? {
+        if let value = try? container.decodeIfPresent(Double.self, forKey: key) { return value }
+        return (try? container.decodeIfPresent(String.self, forKey: key)).flatMap { $0 }.flatMap { Double($0) }
     }
 
     /// A performance page's options: "panelTiles" (only those this page has) and "panelCloseSide".

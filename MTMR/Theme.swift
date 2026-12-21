@@ -87,6 +87,30 @@ struct Theme {
 
     var deck = Deck()
 
+    /// A row of choices opened across the bar (ChoiceBar): timer lengths, output
+    /// devices, screenshot kinds, clipboard entries.
+    struct Choices {
+        /// The key of the choice in effect (the current output device).
+        var current = NSColor(srgbRed: 0x0A / 255, green: 0x84 / 255, blue: 1, alpha: 1)
+        var spacing: CGFloat = 8
+        /// The widest a text choice (a clipboard entry) gets before it's cut short.
+        var maxTextWidth: CGFloat = 160
+    }
+
+    var choices = Choices()
+
+    /// Colors of Stripe's own readouts and timers.
+    struct Readouts {
+        /// A timer counting down, and one that has finished.
+        var timer = NSColor(srgbRed: 1, green: 0x9F / 255, blue: 0x0A / 255, alpha: 1)
+        var timerDone = NSColor(srgbRed: 0x30 / 255, green: 0xD1 / 255, blue: 0x58 / 255, alpha: 1)
+        /// Running low (disk space, a device's battery) and nearly out.
+        var low = NSColor(srgbRed: 1, green: 0x9F / 255, blue: 0x0A / 255, alpha: 1)
+        var critical = NSColor(srgbRed: 1, green: 0x45 / 255, blue: 0x3A / 255, alpha: 1)
+    }
+
+    var readouts = Readouts()
+
     /// Matches macOS's own Touch Bar controls (measured from the system volume
     /// control): a small light-gray circle with a bold black ✕.
     static let stripe = Theme(
@@ -141,6 +165,7 @@ enum StripeKeys {
         "nightShift": NSColor(srgbRed: 0xC4 / 255, green: 0x72 / 255, blue: 0x1A / 255, alpha: 1),
         "darkMode": NSColor(srgbRed: 0x0A / 255, green: 0x84 / 255, blue: 1, alpha: 1),
         "mute": NSColor(srgbRed: 0xC0 / 255, green: 0x39 / 255, blue: 0x2B / 255, alpha: 1),
+        "caffeinate": NSColor(srgbRed: 0xA0 / 255, green: 0x61 / 255, blue: 0x2B / 255, alpha: 1),
     ]
     /// Toggles MTMR drew without a key, which Stripe puts on one.
     static let keyedToggles: Set<String> = ["dnd", "nightShift", "darkMode"]

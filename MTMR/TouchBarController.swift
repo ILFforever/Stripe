@@ -89,6 +89,8 @@ extension ItemType {
             return "com.connorgmeehan.mtmrup.next."
         case .claude:
             return "com.ilfforever.stripe.claude."
+        case .caffeinate:
+            return "com.ilfforever.stripe.caffeinate."
         }
     }
 }
@@ -651,6 +653,8 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
             barItem = NightShiftBarItem(identifier: identifier)
         case .dnd:
             barItem = DnDBarItem(identifier: identifier)
+        case let .caffeinate(display, minutes):
+            barItem = CaffeinateBarItem(identifier: identifier, display: display, minutes: minutes)
         case var .claude(options):
             // The panel's back chevron defaults to the item's side of the bar.
             if options.closeSide == nil { options.closeSide = item.align == .left ? .left : .right }

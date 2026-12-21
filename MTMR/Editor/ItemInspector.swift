@@ -873,7 +873,8 @@ struct ActionsEditor: View {
     private var hasBuiltInAction: Bool {
         ["escape", "delete", "volumeUp", "volumeDown", "mute", "play", "next", "previous", "brightnessUp",
          "brightnessDown", "sleep", "displaySleep", "cpu", "dnd", "nightShift", "darkMode", "close", "battery", "music",
-         "pomodoro", "claude", "inputsource", "illuminationUp", "illuminationDown", "exitTouchbar"].contains(item.type)
+         "pomodoro", "claude", "inputsource", "illuminationUp", "illuminationDown", "exitTouchbar",
+         "caffeinate"].contains(item.type)
     }
 
     private func actionCard(_ index: Int) -> some View {
@@ -1297,12 +1298,17 @@ struct ContainerItemsEditor: View {
                 if child.type == "card" {
                     row // cards stay in their deck; the arrows reorder them
                 } else {
-                    // Drag an item out: onto the bar, another card or container, or the library to remove it.
+                    // Drag an item along the list to reorder it, or out: onto the bar,
+                    // another card or container, or the library to remove it.
                     row.onDrag {
                         session.dragging = .move(id: child.id)
                         container.document?.holdsSaves = true
                         return DragPayload.move(id: child.id).provider
                     }
+                    .onDrop(of: [.plainText], delegate: ChildReorderDropDelegate(
+                        container: container, target: child, session: session,
+                        others: CardDropDelegate(card: container, document: container.document, session: session,
+                                                 targeted: targeted.projectedValue)))
                 }
                 Divider().opacity(0.5)
             }
@@ -1518,6 +1524,46 @@ private struct CardDropDelegate: DropDelegate {
         }
         SettingsWindowController.shared.endLibraryPreview()
         session.endDrag(document)
+        return true
+    }
+}
+
+/// A row of a container's list: an item of the same container dragged over it
+/// takes its place, so the list reorders live as on the bar. Anything else is
+/// a drop on the container as a whole.
+private struct ChildReorderDropDelegate: DropDelegate {
+    let container: EditorItem
+    let target: EditorItem
+    let session: EditorSession
+    let others: CardDropDelegate
+
+    /// The sibling being dragged, if the drag is one.
+    private var sibling: EditorItem? {
+        guard case let .move(id)? = session.dragging else { return nil }
+        return container.children?.first { $0.id == id }
+    }
+
+    func validateDrop(info: DropInfo) -> Bool { sibling != nil || others.validateDrop(info: info) }
+
+    func dropEntered(info: DropInfo) {
+        guard let sibling = sibling else { return others.dropEntered(info: info) }
+        guard let document = container.document, let children = container.children,
+              let from = children.firstIndex(where: { $0 === sibling }),
+              let to = children.firstIndex(where: { $0 === target }), from != to else { return }
+        withAnimation(.easeInOut(duration: 0.15)) {
+            document.move(in: container, from: IndexSet(integer: from), to: to > from ? to + 1 : to)
+        }
+    }
+
+    func dropExited(info: DropInfo) { if sibling == nil { others.dropExited(info: info) } }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        sibling != nil ? DropProposal(operation: .move) : others.dropUpdated(info: info)
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        guard sibling != nil else { return others.performDrop(info: info) }
+        if let document = container.document { session.endDrag(document) }
         return true
     }
 }

@@ -581,6 +581,7 @@ struct ItemTypeInfo {
         case "pomodoro": return ("timer", nil)
         case "claude": return (ItemGlyph.claude, "Built in, Claude's mascot, animated")
         case "dnd": return ("moon", "Built in, filled while on")
+        case "caffeinate": return ("cup.and.saucer", "Built in, filled while on")
         case "nightShift": return ("sun.haze", "Built in, filled while on")
         case "darkMode": return ("circle.lefthalf.filled", nil)
         case "inputsource": return ("globe", nil)
@@ -675,6 +676,7 @@ struct ItemTypeInfo {
     var builtInActiveState: String? {
         switch type {
         case "dnd": return "Do Not Disturb is on"
+        case "caffeinate": return "the Mac is kept awake"
         case "nightShift": return "Night Shift is on"
         case "darkMode": return "Dark Mode is on"
         case "mute": return "the sound is muted"
@@ -793,6 +795,11 @@ enum ItemCatalog {
 
         // System
         simple("dnd", "Do Not Disturb", "moon.fill", "System"),
+        ItemTypeInfo(type: "caffeinate", name: "Caffeinate", symbol: "cup.and.saucer.fill", category: "System", defaults: [:],
+                     fields: [FieldSpec(path: "display", label: "Keep the screen on", kind: .toggle(default: true),
+                                        help: "Off: only the Mac stays awake"),
+                              FieldSpec(path: "minutes", label: "Turn off after", kind: .number(placeholder: "Never"),
+                                        help: "Minutes")]),
         simple("nightShift", "Night Shift", "sun.haze", "System"),
         simple("darkMode", "Dark Mode", "circle.lefthalf.filled", "System"),
         simple("inputsource", "Input Source", "globe", "System"),
