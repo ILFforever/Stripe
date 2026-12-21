@@ -25,7 +25,7 @@ below apply.
 
 | Kind | Types | What it is |
 |---|---|---|
-| **Button** | `staticButton`, `shellScriptTitledButton`, `appleScriptTitledButton`; keys (`escape`, `delete`, `brightnessUp`/`Down`, `illuminationUp`/`Down`, `previous`, `next`, `volumeUp`/`Down`, `sleep`, `displaySleep`, `close`, `exitTouchbar`); readouts (`timeButton`, `cpu`, `gpu`, `performance` (CPU + GPU stacked), `network`, `battery`, `weather`, `yandexWeather`, `currency`, `inputsource`, `music`, `claude`) | A key you tap. Everything drawn as a single key is a button underneath, including the widgets. |
+| **Button** | `staticButton`, `shellScriptTitledButton`, `appleScriptTitledButton`; keys (`escape`, `delete`, `brightnessUp`/`Down`, `illuminationUp`/`Down`, `previous`, `next`, `volumeUp`/`Down`, `sleep`, `displaySleep`, `close`, `exitTouchbar`); readouts (`timeButton`, `cpu`, `gpu`, `performance` (CPU + GPU stacked), `network`, `battery`, `weather`, `yandexWeather`, `currency`, `inputsource`, `music`, `claude`, `audioOutput`) | A key you tap. Everything drawn as a single key is a button underneath, including the widgets. |
 | **Toggle** | `dnd`, `nightShift`, `darkMode`, `mute`, `pomodoro`, `play`, `caffeinate`, `timer` | A button that knows its own on/off state. |
 | **Popover** | `popover` | A button that expands into its `items` across the bar (e.g. a volume slider). Press and hold can slide its first slider without opening it. |
 | **Slider** | `volume`, `brightness` | A draggable level, with icons at the ends. |
@@ -169,6 +169,8 @@ Each type's own keys (e.g. `refreshInterval`, `formatTemplate`, `showPercentage`
 **Caffeinate.** `caffeinate` keeps the Mac awake while on, like the `caffeinate` command, and is lit while on. `"display"` (default `true`) keeps the screen on too; `false` only stops the Mac sleeping. `"minutes"` turns it off by itself after that long. It stays on while the bar is rebuilt (app switches, preset reloads) and turns off when Stripe quits.
 
 **Timer.** `timer` is a countdown and stopwatch, simpler than the Pomodoro. Tapping it while idle opens its lengths across the bar (`"presets"`, in minutes: `[5, 10, 25]` by default; Settings takes them as text, "5, 10, 25") and a Stopwatch (unless `"stopwatch": false`); picking one starts it. While running it shows a ring emptying and the time left (or the stopwatch's time); a tap pauses or resumes, and a hold stops it. A countdown chimes when it ends and shows Done until tapped. There's one timer: every timer key shows it, and it keeps going across app switches and preset reloads.
+
+**Sound output.** `audioOutput` shows the current output device's icon (speakers, AirPods, headphones, a display…) and name. A tap lists every output across the bar, the current one lit, and picking one switches to it (alerts and sound effects follow); `"tap": "next"` steps to the next output instead. A hold does whichever the tap doesn't. `"showName": false` shows only the icon. Pairs with the volume slider.
 
 ## Precedence
 1. **The preset beats defaults.** Anything set on an item wins over the built-in look (and, once themes land, over the theme).

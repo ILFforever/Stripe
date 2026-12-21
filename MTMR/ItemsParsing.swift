@@ -368,6 +368,7 @@ enum ItemType: Decodable {
     case claude(options: ClaudeOptions)
     case caffeinate(display: Bool, minutes: Double?)
     case timer(presets: [Double], stopwatch: Bool)
+    case audioOutput(tap: AudioOutputBarItem.TapAction, showName: Bool)
 
     private enum CodingKeys: String, CodingKey {
         case type
@@ -412,6 +413,7 @@ enum ItemType: Decodable {
         case openWhenNeeded, runCommands, usageFrom, player
         case display, minutes
         case presets, stopwatch
+        case tap, showName
     }
 
     enum ItemTypeRaw: String, Decodable {
@@ -445,6 +447,7 @@ enum ItemType: Decodable {
         case claude
         case caffeinate
         case timer
+        case audioOutput
     }
 
     init(from decoder: Decoder) throws {
@@ -650,6 +653,10 @@ enum ItemType: Decodable {
             let lengths = (presets ?? []).filter { $0 > 0 }
             self = .timer(presets: lengths.isEmpty ? [5, 10, 25] : lengths,
                           stopwatch: try container.decodeIfPresent(Bool.self, forKey: .stopwatch) ?? true)
+
+        case .audioOutput:
+            let tap = try container.decodeIfPresent(String.self, forKey: .tap).flatMap(AudioOutputBarItem.TapAction.init) ?? .list
+            self = .audioOutput(tap: tap, showName: try container.decodeIfPresent(Bool.self, forKey: .showName) ?? true)
         }
     }
 

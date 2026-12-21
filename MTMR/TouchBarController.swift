@@ -93,6 +93,8 @@ extension ItemType {
             return "com.ilfforever.stripe.caffeinate."
         case .timer:
             return "com.ilfforever.stripe.timer."
+        case .audioOutput:
+            return "com.ilfforever.stripe.audioOutput."
         }
     }
 }
@@ -661,6 +663,9 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
             // The lengths open across the bar with ✕ at the item's end.
             barItem = TimerBarItem(identifier: identifier, presets: presets, stopwatch: stopwatch,
                                    closeSide: item.align == .left ? .left : .right)
+        case let .audioOutput(tap, showName):
+            barItem = AudioOutputBarItem(identifier: identifier, tap: tap, showName: showName,
+                                         closeSide: item.align == .left ? .left : .right)
         case var .claude(options):
             // The panel's back chevron defaults to the item's side of the bar.
             if options.closeSide == nil { options.closeSide = item.align == .left ? .left : .right }

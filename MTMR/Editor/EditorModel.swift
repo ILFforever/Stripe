@@ -580,6 +580,7 @@ struct ItemTypeInfo {
         case "weather": return ("cloud.sun", "Built in, follows the weather")
         case "pomodoro": return ("timer", nil)
         case "timer": return ("timer", "Built in, a ring and time left while running")
+        case "audioOutput": return ("hifispeaker", "Built in, follows the output device")
         case "claude": return (ItemGlyph.claude, "Built in, Claude's mascot, animated")
         case "dnd": return ("moon", "Built in, filled while on")
         case "caffeinate": return ("cup.and.saucer", "Built in, filled while on")
@@ -738,6 +739,11 @@ enum ItemCatalog {
         simple("volumeDown", "Volume Down", "speaker.wave.1", "Media"),
         simple("volumeUp", "Volume Up", "speaker.wave.3", "Media"),
         simple("mute", "Mute", "speaker.slash", "Media"),
+        ItemTypeInfo(type: "audioOutput", name: "Sound Output", symbol: "hifispeaker", category: "Media", defaults: [:],
+                     fields: [FieldSpec(path: "tap", label: "Tap",
+                                        kind: .segments([("list", "List outputs"), ("next", "Next output")], fallback: "list"),
+                                        help: "Hold does the other"),
+                              FieldSpec(path: "showName", label: "Show the device's name", kind: .toggle(default: true))]),
         ItemTypeInfo(type: "music", name: "Now Playing", symbol: "music.note", category: "Media", defaults: [:],
                      fields: [FieldSpec(path: "refreshInterval", label: "Refresh every (s)", kind: .number(placeholder: "5")),
                               FieldSpec(path: "disableMarquee", label: "Disable scrolling text", kind: .toggle(default: false)),
