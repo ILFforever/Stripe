@@ -342,7 +342,8 @@ struct ItemInspector: View {
                 .overlay(RoundedRectangle(cornerRadius: EditorStyle.boxRadius).stroke(Color.white.opacity(0.08)))
             VStack(alignment: .leading, spacing: 2) {
                 title
-                Text(subtitle).foregroundColor(.secondary)
+                // One line, so the tabs below sit at the same height for every item.
+                Text(subtitle).foregroundColor(.secondary).lineLimit(1).truncationMode(.middle)
             }
             Spacer()
             // Where it sits on the bar; also set by dragging it there.
