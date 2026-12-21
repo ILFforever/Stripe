@@ -97,6 +97,13 @@ final class TemperatureBarItem: CustomButtonTouchBarItem, TearDownable {
         fahrenheit ? String(format: "%.0f°F", celsius * 9 / 5 + 32) : String(format: "%.0f°C", celsius)
     }
 
+    /// "52 °C" for a panel tile, orange from `hot` and red from `critical` (°C).
+    private func tileValue(_ celsius: Double, hot: Double, critical: Double) -> NSAttributedString {
+        let color: NSColor = celsius >= critical ? theme.readouts.critical : celsius >= hot ? theme.readouts.low : .white
+        let figure = fahrenheit ? celsius * 9 / 5 + 32 : celsius
+        return ChoiceBar.value(String(format: "%.0f", figure), unit: fahrenheit ? "°F" : "°C", color: color)
+    }
+
     private func fanText(_ rpm: Double?) -> String {
         guard let rpm = rpm else { return "—" }
         return rpm < 1 ? "Off" : String(format: "%.0f rpm", rpm)
@@ -108,16 +115,18 @@ final class TemperatureBarItem: CustomButtonTouchBarItem, TearDownable {
             guard let self = self else { return }
             let r = self.readings
             var choices: [ChoiceBar.Choice] = []
-            if let cpu = r.cpu { choices.append(ChoiceBar.Choice(title: "CPU \(self.degrees(cpu))", symbol: "cpu")) }
-            if let ssd = r.ssd { choices.append(ChoiceBar.Choice(title: "SSD \(self.degrees(ssd))", symbol: "internaldrive")) }
+            if let cpu = r.cpu { choices.append(ChoiceBar.Choice(caption: "CPU", value: self.tileValue(cpu, hot: 80, critical: 95))) }
+            if let ssd = r.ssd { choices.append(ChoiceBar.Choice(caption: "SSD", value: self.tileValue(ssd, hot: 60, critical: 70))) }
             if let battery = r.battery {
-                choices.append(ChoiceBar.Choice(title: "Battery \(self.degrees(battery))", symbol: "battery.75"))
+                choices.append(ChoiceBar.Choice(caption: "Battery", value: self.tileValue(battery, hot: 40, critical: 45)))
             }
             for (index, rpm) in r.fans.enumerated() {
                 let name = r.fans.count > 1 ? "Fan \(index + 1)" : "Fan"
-                choices.append(ChoiceBar.Choice(title: "\(name) \(self.fanText(rpm))", symbol: "fanblades"))
+                let value: NSAttributedString
+                value = rpm >= 1 ? ChoiceBar.value(String(format: "%.0f", rpm), unit: "rpm") : ChoiceBar.text("Off", dim: true)
+                choices.append(ChoiceBar.Choice(caption: name, value: value))
             }
-            if choices.isEmpty { choices = [ChoiceBar.Choice(title: "No sensors to read", symbol: "thermometer.medium")] }
+            if choices.isEmpty { choices = [ChoiceBar.Choice(caption: "Sensors", value: ChoiceBar.text("None to read", dim: true))] }
             ChoiceBar(choices: choices, closeSide: self.closeSide).open()
         }
     }

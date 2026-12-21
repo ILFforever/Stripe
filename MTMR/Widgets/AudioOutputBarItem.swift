@@ -58,7 +58,8 @@ final class AudioOutputBarItem: CustomButtonTouchBarItem, TearDownable {
     private func openList() {
         let current = AudioOutputs.currentID
         let choices = AudioOutputs.all().map { device in
-            ChoiceBar.Choice(title: device.name, symbol: device.symbol, isCurrent: device.id == current,
+            ChoiceBar.Choice(caption: device.kindName, value: ChoiceBar.text(device.name),
+                             mark: device.id == current ? "In use" : nil,
                              action: { AudioOutputs.select(device.id) })
         }
         ChoiceBar(choices: choices, closeSide: closeSide).open()
@@ -71,6 +72,21 @@ enum AudioOutputs {
         let id: AudioObjectID
         let name: String
         let transport: UInt32
+
+        /// The kind of connection, as a panel tile's caption.
+        var kindName: String {
+            switch transport {
+            case kAudioDeviceTransportTypeBuiltIn: return "Built-in"
+            case kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE: return "Bluetooth"
+            case kAudioDeviceTransportTypeHDMI: return "HDMI"
+            case kAudioDeviceTransportTypeDisplayPort: return "Display"
+            case kAudioDeviceTransportTypeAirPlay: return "AirPlay"
+            case kAudioDeviceTransportTypeUSB: return "USB"
+            case kAudioDeviceTransportTypeThunderbolt: return "Thunderbolt"
+            case kAudioDeviceTransportTypeVirtual, kAudioDeviceTransportTypeAggregate: return "Virtual"
+            default: return "Output"
+            }
+        }
 
         /// The SF Symbol for the kind of device, as Control Center pictures it.
         var symbol: String {

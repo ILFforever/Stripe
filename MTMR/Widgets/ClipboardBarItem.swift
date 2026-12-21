@@ -42,13 +42,14 @@ final class ClipboardBarItem: CustomButtonTouchBarItem {
         let history = ClipboardHistory.shared
         history.check() // anything copied in the last moment
         let paste = self.paste
-        var choices = history.entries.prefix(count).map { text in
-            ChoiceBar.Choice(title: text, symbol: nil, action: { ClipboardHistory.shared.use(text, paste: paste) })
+        var choices = history.entries.prefix(count).map { entry in
+            ChoiceBar.Choice(caption: ClipboardHistory.age(of: entry.date), value: ChoiceBar.text(entry.text),
+                             action: { ClipboardHistory.shared.use(entry.text, paste: paste) })
         }
         if choices.isEmpty {
-            choices = [ChoiceBar.Choice(title: "Nothing copied yet", symbol: "doc.on.clipboard")]
+            choices = [ChoiceBar.Choice(caption: "Clipboard", value: ChoiceBar.text("Nothing copied yet", dim: true))]
         } else {
-            choices.append(ChoiceBar.Choice(title: "", symbol: "trash", action: { ClipboardHistory.shared.clear() }))
+            choices.append(ChoiceBar.Choice(caption: "History", value: ChoiceBar.text("Clear"), action: { ClipboardHistory.shared.clear() }))
         }
         ChoiceBar(choices: choices, closeSide: closeSide).open()
     }
@@ -59,7 +60,12 @@ final class ClipboardBarItem: CustomButtonTouchBarItem {
 final class ClipboardHistory {
     static let shared = ClipboardHistory()
 
-    private(set) var entries: [String] = []
+    struct Entry {
+        let text: String
+        let date: Date
+    }
+
+    private(set) var entries: [Entry] = []
     private let limit = 20
     private var timer: RepeatingTimer?
     private var lastChange = -1
@@ -83,8 +89,8 @@ final class ClipboardHistory {
         guard types.isDisjoint(with: ClipboardHistory.skipped),
               let text = pasteboard.string(forType: .string),
               !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        entries.removeAll { $0 == text }
-        entries.insert(text, at: 0)
+        entries.removeAll { $0.text == text }
+        entries.insert(Entry(text: text, date: Date()), at: 0)
         if entries.count > limit { entries.removeLast(entries.count - limit) }
     }
 
@@ -106,6 +112,15 @@ final class ClipboardHistory {
                 event?.post(tap: .cghidEventTap)
             }
         }
+    }
+
+    /// "Just now", "5 min ago", "2 h ago", "Yesterday", for a tile's caption.
+    static func age(of date: Date, now: Date = Date()) -> String {
+        let seconds = now.timeIntervalSince(date)
+        if seconds < 60 { return "Just now" }
+        if seconds < 3600 { return "\(Int(seconds / 60)) min ago" }
+        if seconds < 86400 { return "\(Int(seconds / 3600)) h ago" }
+        return Calendar.current.isDateInYesterday(date) ? "Yesterday" : "\(Int(seconds / 86400)) days ago"
     }
 
     func clear() {

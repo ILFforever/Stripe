@@ -75,11 +75,16 @@ final class BluetoothBarItem: CustomButtonTouchBarItem, TearDownable {
     private func openList() {
         reload { [weak self] in
             guard let self = self else { return }
-            var choices = self.devices.map { device in
-                ChoiceBar.Choice(title: "\(device.name)  \(device.levelsText)", symbol: device.symbol)
+            var choices: [ChoiceBar.Choice] = []
+            for device in self.devices {
+                for level in device.levels {
+                    let caption = level.part == "Main" ? device.name : "\(device.name) · \(level.part)"
+                    choices.append(ChoiceBar.Choice(caption: caption,
+                                                    value: ChoiceBar.value("\(level.percent)", unit: "%", color: self.color(level.percent))))
+                }
             }
             if choices.isEmpty {
-                choices = [ChoiceBar.Choice(title: "No Bluetooth devices with a battery", symbol: "headphones")]
+                choices = [ChoiceBar.Choice(caption: "Bluetooth", value: ChoiceBar.text("No devices with a battery", dim: true))]
             }
             ChoiceBar(choices: choices, closeSide: self.closeSide).open()
         }

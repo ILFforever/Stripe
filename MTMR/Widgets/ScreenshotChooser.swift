@@ -14,10 +14,10 @@ extension ScreenshotCapture {
     /// The Screenshot key's "choose": area, window, screen and the toolbar,
     /// across the bar, like the choices in macOS's Screenshot toolbar.
     func choose(closeSide: Align) {
-        let modes: [(Mode, String, String)] = [(.area, "Area", "rectangle.dashed"), (.window, "Window", "macwindow"),
-                                               (.screen, "Screen", "menubar.dock.rectangle"), (.toolbar, "Options", "slider.horizontal.3")]
-        let choices = modes.map { mode, title, symbol in
-            ChoiceBar.Choice(title: title, symbol: symbol, action: { self.run(mode) })
+        let modes: [(Mode, String, String)] = [(.area, "Capture", "Area"), (.window, "Capture", "Window"),
+                                               (.screen, "Capture", "Screen"), (.toolbar, "Toolbar", "Options")]
+        let choices = modes.map { mode, caption, title in
+            ChoiceBar.Choice(caption: caption, value: ChoiceBar.text(title), action: { self.run(mode) })
         }
         ChoiceBar(choices: choices, closeSide: closeSide).open()
     }

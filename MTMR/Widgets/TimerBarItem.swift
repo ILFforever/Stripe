@@ -55,11 +55,11 @@ final class TimerBarItem: CustomButtonTouchBarItem, TearDownable {
         switch clock.state {
         case .idle:
             var choices = presets.map { minutes in
-                ChoiceBar.Choice(title: TimerClock.lengthName(minutes * 60), symbol: "timer",
+                ChoiceBar.Choice(caption: "Timer", value: TimerBarItem.lengthValue(minutes * 60),
                                  action: { TimerClock.shared.start(seconds: minutes * 60) })
             }
             if stopwatch {
-                choices.append(ChoiceBar.Choice(title: "Stopwatch", symbol: "stopwatch",
+                choices.append(ChoiceBar.Choice(caption: "Stopwatch", value: ChoiceBar.text("Start"),
                                                 action: { TimerClock.shared.startStopwatch() }))
             }
             ChoiceBar(choices: choices, closeSide: closeSide).open()
@@ -68,6 +68,19 @@ final class TimerBarItem: CustomButtonTouchBarItem, TearDownable {
         default:
             clock.pauseOrResume()
         }
+    }
+
+    /// "5 min" as a tile value: the figure in white, its unit in gray.
+    static func lengthValue(_ seconds: TimeInterval) -> NSAttributedString {
+        let parts = TimerClock.lengthName(seconds).split(separator: " ").map(String.init)
+        let result = NSMutableAttributedString()
+        for (index, part) in parts.enumerated() {
+            let isNumber = Double(part) != nil
+            let piece = isNumber ? ChoiceBar.value(part) : ChoiceBar.value("", unit: part)
+            if index > 0, isNumber { result.append(NSAttributedString(string: " ")) }
+            result.append(piece)
+        }
+        return result
     }
 
     private func refresh() {
