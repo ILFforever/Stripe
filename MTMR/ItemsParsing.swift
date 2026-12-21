@@ -367,6 +367,7 @@ enum ItemType: Decodable {
     case upnext(from: Double, to: Double, maxToShow: Int, autoResize: Bool)
     case claude(options: ClaudeOptions)
     case caffeinate(display: Bool, minutes: Double?)
+    case timer(presets: [Double], stopwatch: Bool)
 
     private enum CodingKeys: String, CodingKey {
         case type
@@ -410,6 +411,7 @@ enum ItemType: Decodable {
         case dividers, spacing, itemWidth, padding
         case openWhenNeeded, runCommands, usageFrom, player
         case display, minutes
+        case presets, stopwatch
     }
 
     enum ItemTypeRaw: String, Decodable {
@@ -442,6 +444,7 @@ enum ItemType: Decodable {
         case upnext
         case claude
         case caffeinate
+        case timer
     }
 
     init(from decoder: Decoder) throws {
@@ -637,6 +640,16 @@ enum ItemType: Decodable {
             let display = try container.decodeIfPresent(Bool.self, forKey: .display) ?? true
             let minutes = try ItemType.number(container, .minutes).flatMap { $0 > 0 ? $0 : nil }
             self = .caffeinate(display: display, minutes: minutes)
+
+        case .timer:
+            // Minutes, as numbers or a list in text ("5, 10, 25").
+            var presets = (try? container.decodeIfPresent([Double].self, forKey: .presets)) ?? nil
+            if presets == nil, let text = (try? container.decodeIfPresent(String.self, forKey: .presets)) ?? nil {
+                presets = text.split(whereSeparator: { $0 == "," || $0 == " " }).compactMap { Double($0) }
+            }
+            let lengths = (presets ?? []).filter { $0 > 0 }
+            self = .timer(presets: lengths.isEmpty ? [5, 10, 25] : lengths,
+                          stopwatch: try container.decodeIfPresent(Bool.self, forKey: .stopwatch) ?? true)
         }
     }
 

@@ -91,6 +91,8 @@ extension ItemType {
             return "com.ilfforever.stripe.claude."
         case .caffeinate:
             return "com.ilfforever.stripe.caffeinate."
+        case .timer:
+            return "com.ilfforever.stripe.timer."
         }
     }
 }
@@ -655,6 +657,10 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
             barItem = DnDBarItem(identifier: identifier)
         case let .caffeinate(display, minutes):
             barItem = CaffeinateBarItem(identifier: identifier, display: display, minutes: minutes)
+        case let .timer(presets, stopwatch):
+            // The lengths open across the bar with ✕ at the item's end.
+            barItem = TimerBarItem(identifier: identifier, presets: presets, stopwatch: stopwatch,
+                                   closeSide: item.align == .left ? .left : .right)
         case var .claude(options):
             // The panel's back chevron defaults to the item's side of the bar.
             if options.closeSide == nil { options.closeSide = item.align == .left ? .left : .right }

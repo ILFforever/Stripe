@@ -579,6 +579,7 @@ struct ItemTypeInfo {
         case "performance": return (design ?? "chip") == "chip" ? ("cpu", nil) : nil
         case "weather": return ("cloud.sun", "Built in, follows the weather")
         case "pomodoro": return ("timer", nil)
+        case "timer": return ("timer", "Built in, a ring and time left while running")
         case "claude": return (ItemGlyph.claude, "Built in, Claude's mascot, animated")
         case "dnd": return ("moon", "Built in, filled while on")
         case "caffeinate": return ("cup.and.saucer", "Built in, filled while on")
@@ -677,6 +678,7 @@ struct ItemTypeInfo {
         switch type {
         case "dnd": return "Do Not Disturb is on"
         case "caffeinate": return "the Mac is kept awake"
+        case "timer": return "the timer or stopwatch is running"
         case "nightShift": return "Night Shift is on"
         case "darkMode": return "Dark Mode is on"
         case "mute": return "the sound is muted"
@@ -781,6 +783,10 @@ enum ItemCatalog {
         ItemTypeInfo(type: "pomodoro", name: "Pomodoro", symbol: "timer", category: "Status", defaults: [:],
                      fields: [FieldSpec(path: "workTime", label: "Work (s)", kind: .number(placeholder: "1500")),
                               FieldSpec(path: "restTime", label: "Rest (s)", kind: .number(placeholder: "600"))]),
+        ItemTypeInfo(type: "timer", name: "Timer", symbol: "timer", category: "Status", defaults: [:],
+                     fields: [FieldSpec(path: "presets", label: "Lengths", kind: .text(placeholder: "5, 10, 25"),
+                                        help: "Minutes, separated by commas"),
+                              FieldSpec(path: "stopwatch", label: "Offer a stopwatch", kind: .toggle(default: true))]),
         ItemTypeInfo(type: "claude", name: "Claude Code", symbol: ItemGlyph.claude, category: "Status", defaults: [:],
                      fields: [FieldSpec(path: "design", label: "Design",
                                         kind: .segments([("wide", "Wide"), ("compact", "Compact")], fallback: "wide"),

@@ -26,7 +26,7 @@ below apply.
 | Kind | Types | What it is |
 |---|---|---|
 | **Button** | `staticButton`, `shellScriptTitledButton`, `appleScriptTitledButton`; keys (`escape`, `delete`, `brightnessUp`/`Down`, `illuminationUp`/`Down`, `previous`, `next`, `volumeUp`/`Down`, `sleep`, `displaySleep`, `close`, `exitTouchbar`); readouts (`timeButton`, `cpu`, `gpu`, `performance` (CPU + GPU stacked), `network`, `battery`, `weather`, `yandexWeather`, `currency`, `inputsource`, `music`, `claude`) | A key you tap. Everything drawn as a single key is a button underneath, including the widgets. |
-| **Toggle** | `dnd`, `nightShift`, `darkMode`, `mute`, `pomodoro`, `play`, `caffeinate` | A button that knows its own on/off state. |
+| **Toggle** | `dnd`, `nightShift`, `darkMode`, `mute`, `pomodoro`, `play`, `caffeinate`, `timer` | A button that knows its own on/off state. |
 | **Popover** | `popover` | A button that expands into its `items` across the bar (e.g. a volume slider). Press and hold can slide its first slider without opening it. |
 | **Slider** | `volume`, `brightness` | A draggable level, with icons at the ends. |
 | **Folder** | `group` | A key that opens its `items` as a sub-bar; a `close` item inside returns. |
@@ -57,6 +57,7 @@ What "on" means for each toggle:
 | `pomodoro` | a timer is running |
 | `play` | something is playing |
 | `caffeinate` | the Mac is kept awake |
+| `timer` | the timer or stopwatch is running (or paused) |
 
 An `activeWhen` rule on a toggle replaces its built-in state.
 
@@ -166,6 +167,8 @@ Each type's own keys (e.g. `refreshInterval`, `formatTemplate`, `showPercentage`
 **Claude Code.** `claude` shows Claude Code's mascot, animated by what Claude is doing, with a short status (Ready, time working, Needs you, Done). Tapping it opens the Claude panel across the bar: Status (with ✓ Yes / ✕ No while Claude asks for permission, which press Return or Esc in the session), Commands (every slash command; a tap types it into the app running Claude) and Stats (plan usage, context, today's tokens). Holding jumps to the session's app. `"openWhenNeeded"` (default `true`) opens the panel by itself while Claude asks for permission; `"runCommands"` presses Return after typing a command; `"panelCloseSide"` as above. It needs Claude Code's hooks, which Settings installs (Claude Code Hooks › Connect); they're Claude Buddy's (MIT), shared with it.
 
 **Caffeinate.** `caffeinate` keeps the Mac awake while on, like the `caffeinate` command, and is lit while on. `"display"` (default `true`) keeps the screen on too; `false` only stops the Mac sleeping. `"minutes"` turns it off by itself after that long. It stays on while the bar is rebuilt (app switches, preset reloads) and turns off when Stripe quits.
+
+**Timer.** `timer` is a countdown and stopwatch, simpler than the Pomodoro. Tapping it while idle opens its lengths across the bar (`"presets"`, in minutes: `[5, 10, 25]` by default; Settings takes them as text, "5, 10, 25") and a Stopwatch (unless `"stopwatch": false`); picking one starts it. While running it shows a ring emptying and the time left (or the stopwatch's time); a tap pauses or resumes, and a hold stops it. A countdown chimes when it ends and shows Done until tapped. There's one timer: every timer key shows it, and it keeps going across app switches and preset reloads.
 
 ## Precedence
 1. **The preset beats defaults.** Anything set on an item wins over the built-in look (and, once themes land, over the theme).
