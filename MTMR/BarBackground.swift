@@ -233,6 +233,12 @@ final class BarBackgroundView: NSView {
         didSet { updateVideoPlayback() }
     }
 
+    /// Set while something covers this background (the main bar's, under a folder,
+    /// popover or panel, which has a background of its own): a video stops.
+    var isCovered = false {
+        didSet { if isCovered != oldValue { updateVideoPlayback() } }
+    }
+
     private var gradientLayer: CAGradientLayer?
     private var playerLayer: AVPlayerLayer?
     private var looper: AVPlayerLooper?
@@ -321,7 +327,7 @@ final class BarBackgroundView: NSView {
     private func updateVideoPlayback() {
         guard let player = playerLayer?.player else { return }
         let onBattery = IOPSGetProvidingPowerSourceType(nil)?.takeUnretainedValue() as String? == kIOPSBatteryPowerValue
-        if (pausesVideoOnBattery && onBattery) || !BarActivity.shared.isAwake { player.pause() } else { player.play() }
+        if (pausesVideoOnBattery && onBattery) || !BarActivity.shared.isAwake || isCovered { player.pause() } else { player.play() }
     }
 
     private var activityObserver: NSObjectProtocol?

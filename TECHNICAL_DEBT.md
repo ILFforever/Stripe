@@ -50,7 +50,9 @@ Done (see the commits for evidence and details):
   the brightness slider. They now redraw on change. Dark Mode follows the
   system's appearance notification.
 * Paused while the displays sleep: video background, Claude's 12–30 fps
-  animation and session polling, netstat, the Screenshot toolbar check.
+  animation and session polling, netstat, the Screenshot toolbar check. The
+  main bar's video also pauses while a folder, popover or panel (which plays
+  its own copy) covers it.
 * Crashes fixed: AppleScript returning an empty list, shell actions with a
   missing executable, weather/currency replies that aren't the expected
   JSON, CPU tick counters wrapping. Now Playing spun a thread when its helper
@@ -72,10 +74,6 @@ Left:
   sleep): Disk (5 s), Clipboard history (0.75 s), Timer/Pomodoro ticks while
   running, cards auto-rotation, the battery and performance panels while open,
   battery history (60 s, by design).
-* A sub-bar (folder, popover, panel) gets its own `BarBackgroundView`; with a
-  video background the main bar's player keeps decoding underneath it, so two
-  videos play. Pause the main bar's video in `showSubBar` and resume it in
-  `restoreMainBar`.
 * Settings' CPU page preview (`PerformancePanelPreviewModel.shared`) keeps its
   `PerformancePanelContent` after Settings closes, and with it a
   `PerformanceStats.use()`; it should drop `content` in `stop()`.

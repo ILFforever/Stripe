@@ -525,6 +525,8 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
         let background = BarBackgroundView(content: content)
         background.pausesVideoOnBattery = barSettings.pauseVideoOnBattery
         background.background = barSettings.background
+        // The sub-bar plays its own copy of a video background; stop the main bar's meanwhile.
+        basicView?.background?.isCovered = true
         let item = NSCustomTouchBarItem(identifier: subBarIdentifier)
         item.view = background
         subBarItem = item
@@ -542,6 +544,7 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
         }
         subBarOwner = nil
         subBarItem = nil
+        basicView?.background?.isCovered = false
         touchBar.delegate = self
         touchBar.defaultItemIdentifiers = []
         touchBar.defaultItemIdentifiers = [basicViewIdentifier]
