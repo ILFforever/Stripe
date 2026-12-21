@@ -13,7 +13,7 @@ Picked for being quicker to reach on the bar than through a menu or window.
 - [x] **Disk space**: a readout alongside CPU and memory.
 - [ ] **Temperature / fan**: a readout; needs the SMC, a private API, so riskier than the rest.
 - [ ] **Bluetooth devices**: battery levels for AirPods, mouse and keyboard, in a popover.
-- [ ] **Shortcuts runner**: runs a named Apple Shortcut.
+- [x] **Shortcuts runner**: runs a named Apple Shortcut.
 
 ## Features
 

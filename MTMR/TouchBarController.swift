@@ -99,6 +99,8 @@ extension ItemType {
             return "com.ilfforever.stripe.disk."
         case .clipboard:
             return "com.ilfforever.stripe.clipboard."
+        case .shortcut:
+            return "com.ilfforever.stripe.shortcut."
         }
     }
 }
@@ -675,6 +677,8 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
         case let .clipboard(count, paste):
             barItem = ClipboardBarItem(identifier: identifier, count: count, paste: paste,
                                        closeSide: item.align == .left ? .left : .right)
+        case let .shortcut(name):
+            barItem = ShortcutBarItem(identifier: identifier, name: name)
         case var .claude(options):
             // The panel's back chevron defaults to the item's side of the bar.
             if options.closeSide == nil { options.closeSide = item.align == .left ? .left : .right }

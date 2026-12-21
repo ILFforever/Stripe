@@ -392,6 +392,7 @@ enum ItemType: Decodable {
     case audioOutput(tap: AudioOutputBarItem.TapAction, showName: Bool)
     case disk(path: String, show: DiskBarItem.Show, refreshInterval: Double)
     case clipboard(count: Int, paste: Bool)
+    case shortcut(name: String)
 
     private enum CodingKeys: String, CodingKey {
         case type
@@ -439,6 +440,7 @@ enum ItemType: Decodable {
         case tap, showName
         case path, show
         case count, paste
+        case name
     }
 
     enum ItemTypeRaw: String, Decodable {
@@ -475,6 +477,7 @@ enum ItemType: Decodable {
         case audioOutput
         case disk
         case clipboard
+        case shortcut
     }
 
     init(from decoder: Decoder) throws {
@@ -693,6 +696,10 @@ enum ItemType: Decodable {
         case .clipboard:
             let count = Int(try ItemType.number(container, .count) ?? 8)
             self = .clipboard(count: min(max(count, 1), 20), paste: try container.decodeIfPresent(Bool.self, forKey: .paste) ?? true)
+
+        case .shortcut:
+            let name = try container.decodeIfPresent(String.self, forKey: .name) ?? ""
+            self = .shortcut(name: name.trimmingCharacters(in: .whitespacesAndNewlines))
         }
     }
 

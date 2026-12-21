@@ -25,7 +25,7 @@ below apply.
 
 | Kind | Types | What it is |
 |---|---|---|
-| **Button** | `staticButton`, `shellScriptTitledButton`, `appleScriptTitledButton`; keys (`escape`, `delete`, `brightnessUp`/`Down`, `illuminationUp`/`Down`, `previous`, `next`, `volumeUp`/`Down`, `sleep`, `displaySleep`, `close`, `exitTouchbar`, `windowSnap`); readouts (`timeButton`, `cpu`, `gpu`, `performance` (CPU + GPU stacked), `disk`, `network`, `battery`, `weather`, `yandexWeather`, `currency`, `inputsource`, `music`, `claude`, `audioOutput`, `clipboard`) | A key you tap. Everything drawn as a single key is a button underneath, including the widgets. |
+| **Button** | `staticButton`, `shellScriptTitledButton`, `appleScriptTitledButton`, `shortcut`; keys (`escape`, `delete`, `brightnessUp`/`Down`, `illuminationUp`/`Down`, `previous`, `next`, `volumeUp`/`Down`, `sleep`, `displaySleep`, `close`, `exitTouchbar`, `windowSnap`); readouts (`timeButton`, `cpu`, `gpu`, `performance` (CPU + GPU stacked), `disk`, `network`, `battery`, `weather`, `yandexWeather`, `currency`, `inputsource`, `music`, `claude`, `audioOutput`, `clipboard`) | A key you tap. Everything drawn as a single key is a button underneath, including the widgets. |
 | **Toggle** | `dnd`, `nightShift`, `darkMode`, `mute`, `pomodoro`, `play`, `caffeinate`, `timer` | A button that knows its own on/off state. |
 | **Popover** | `popover` | A button that expands into its `items` across the bar (e.g. a volume slider). Press and hold can slide its first slider without opening it. |
 | **Slider** | `volume`, `brightness` | A draggable level, with icons at the ends. |
@@ -58,6 +58,7 @@ What "on" means for each toggle:
 | `play` | something is playing |
 | `caffeinate` | the Mac is kept awake |
 | `timer` | the timer or stopwatch is running (or paused) |
+| `shortcut` | its shortcut is running (a button that lights up) |
 
 An `activeWhen` rule on a toggle replaces its built-in state.
 
@@ -177,6 +178,8 @@ Each type's own keys (e.g. `refreshInterval`, `formatTemplate`, `showPercentage`
 **Clipboard history.** `clipboard` is a key that shows the last things copied as a strip across the bar (newest first; it scrolls when they don't fit). Tapping one pastes it into the app in front, by putting it back on the clipboard and pressing ⌘V (which needs the Accessibility permission); `"paste": false` only copies it. The trash key at the end clears the history. `"count"`: how many to show, 8 by default (up to 20). Only text is kept, only in memory (never written to disk), and copies apps mark as passwords or temporary are skipped. The clipboard is checked a little more than once a second by its change count, which costs next to nothing.
 
 **Window snapping.** `windowSnap` moves the front window: `"to": "left"` (default) or `"right"` fills that half of its screen, `"full"` fills the screen (without full-screen mode, like the Window menu's Fill), and `"nextDisplay"` sends it to the next display to the right (wrapping round), keeping its place and share of the screen. Screens' usable areas leave out the menu bar and Dock. It needs the Accessibility permission, and asks for it when tapped without. The library's Window Snapping adds all four in a group.
+
+**Shortcuts.** `shortcut` runs the Apple Shortcut named in `"name"` (as `shortcuts run` does), lit while it runs. The key shows the shortcut's name unless it has a `"title"` (or an icon and an empty title). If the shortcut can't be found or fails, it beeps and shows a warning sign for a moment.
 
 ## Precedence
 1. **The preset beats defaults.** Anything set on an item wins over the built-in look (and, once themes land, over the theme).

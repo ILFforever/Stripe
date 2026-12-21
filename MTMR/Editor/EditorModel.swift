@@ -665,7 +665,7 @@ struct ItemTypeInfo {
         case "brightnessDown", "brightnessUp", "illuminationDown", "illuminationUp":
             return "MTMR's icon, on its own key"
         case "disk": return "Text on a key, like “212 GB free”"
-        case "staticButton": return "A standard key with regular-weight text"
+        case "staticButton", "shortcut": return "A standard key with regular-weight text"
         case "appleScriptTitledButton": return "Standard key, regular text, ⏳ until first value"
         case "shellScriptTitledButton", "cpu", "currency", "weather", "yandexWeather",
              "inputsource", "music", "network":
@@ -683,6 +683,7 @@ struct ItemTypeInfo {
         switch type {
         case "dnd": return "Do Not Disturb is on"
         case "caffeinate": return "the Mac is kept awake"
+        case "shortcut": return "the shortcut is running"
         case "timer": return "the timer or stopwatch is running"
         case "nightShift": return "Night Shift is on"
         case "darkMode": return "Dark Mode is on"
@@ -713,6 +714,10 @@ enum ItemCatalog {
                      fields: [FieldSpec(path: "source.inline", label: "Script (output becomes the title)", kind: .multiline),
                               FieldSpec(path: "source.filePath", label: "…or script file", kind: .text(placeholder: "~/bin/status.sh")),
                               FieldSpec(path: "refreshInterval", label: "Refresh every (s)", kind: .number(placeholder: "1800"))]),
+        ItemTypeInfo(type: "shortcut", name: "Shortcut", symbol: "square.stack.3d.up.fill", category: "Buttons",
+                     defaults: ["name": .string("")],
+                     fields: [FieldSpec(path: "name", label: "Shortcut", kind: .text(placeholder: "Name in the Shortcuts app"),
+                                        help: "The key shows this name unless it has a title")]),
         ItemTypeInfo(type: "appleScriptTitledButton", name: "AppleScript", symbol: "applescript", category: "Buttons",
                      defaults: ["source": .object(["inline": .string("return \"Hello\"")]), "refreshInterval": .number(30)],
                      fields: [FieldSpec(path: "source.inline", label: "AppleScript (result becomes the title)", kind: .multiline),

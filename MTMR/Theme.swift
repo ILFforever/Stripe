@@ -165,7 +165,7 @@ struct Theme {
 /// unset, so an item's own settings always win.
 enum StripeKeys {
     /// Text buttons are pills.
-    static let pillTypes: Set<String> = ["staticButton", "appleScriptTitledButton", "inputsource"]
+    static let pillTypes: Set<String> = ["staticButton", "appleScriptTitledButton", "inputsource", "shortcut"]
     static let pillRadius = ItemStyle.barHeight / 2
     static let standardRadius = Theme.stripe.chrome.keyRadius
 
@@ -186,6 +186,8 @@ enum StripeKeys {
         "darkMode": NSColor(srgbRed: 0x0A / 255, green: 0x84 / 255, blue: 1, alpha: 1),
         "mute": NSColor(srgbRed: 0xC0 / 255, green: 0x39 / 255, blue: 0x2B / 255, alpha: 1),
         "caffeinate": NSColor(srgbRed: 0xA0 / 255, green: 0x61 / 255, blue: 0x2B / 255, alpha: 1),
+        // Lit while it runs.
+        "shortcut": NSColor(srgbRed: 0x7D / 255, green: 0x3C / 255, blue: 0xC8 / 255, alpha: 1),
     ]
     /// Toggles MTMR drew without a key, which Stripe puts on one.
     static let keyedToggles: Set<String> = ["dnd", "nightShift", "darkMode"]
