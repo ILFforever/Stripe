@@ -203,7 +203,6 @@ Press and hold the battery item to open its page across the bar (`"holdOpens": "
 - volumeUp
 - mute
 - windowSnap (`"to"`: left, right, full or nextDisplay)
-- screenshot (`"tap": "choose"` lists area, window and screen on the bar)
 
 > Native Plugins
 

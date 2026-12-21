@@ -261,10 +261,6 @@ class SupportedTypesHolder {
                 ((try? c?.decodeIfPresent(String.self, forKey: key)) ?? nil).flatMap(ScreenshotCapture.Mode.init) ?? fallback
             }
             let tap = mode(.tap, .toolbar), hold = mode(.hold, .area)
-            // "choose": area, window and screen open across the bar to pick from.
-            func chooses(_ key: ScreenshotKeys) -> Bool { ((try? c?.decodeIfPresent(String.self, forKey: key)) ?? nil) == "choose" }
-            let tapChooses = chooses(.tap), holdChooses = chooses(.hold)
-            let closeSide: Align = ((try? c?.decodeIfPresent(Align.self, forKey: .align)) ?? nil) == .left ? .left : .right
             var capture = ScreenshotCapture()
             if let saveTo = ((try? c?.decodeIfPresent(String.self, forKey: .saveTo)) ?? nil).flatMap(ScreenshotCapture.Destination.init) {
                 capture.destination = saveTo
@@ -281,12 +277,8 @@ class SupportedTypesHolder {
             return (
                 item: .staticButton(title: ""),
                 actions: [
-                    Action(trigger: .singleTap, value: .custom(closure: {
-                        tapChooses ? capture.choose(closeSide: closeSide) : capture.run(tap)
-                    })),
-                    Action(trigger: .longTap, value: .custom(closure: {
-                        holdChooses ? capture.choose(closeSide: closeSide) : capture.run(hold)
-                    })),
+                    Action(trigger: .singleTap, value: .custom(closure: { capture.run(tap) })),
+                    Action(trigger: .longTap, value: .custom(closure: { capture.run(hold) })),
                 ],
                 legacyAction: .none,
                 legacyLongAction: .none,
