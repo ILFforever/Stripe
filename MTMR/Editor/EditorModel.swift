@@ -213,8 +213,13 @@ final class EditorItem: ObservableObject, Identifiable {
         changed()
     }
 
+    /// Runs on each change, before saving: a linked style's stand-in writes
+    /// itself back to the document's styles (PresetDocument.styleEditor).
+    var onChange: (() -> Void)?
+
     func changed() {
         objectWillChange.send()
+        onChange?()
         document?.scheduleSave()
     }
 }
@@ -224,6 +229,10 @@ final class PresetDocument: ObservableObject {
     @Published var items: [EditorItem] = []
     /// The bar's own settings (background, glass keys): the preset's "bar".
     @Published private(set) var bar: [String: JSONValue] = [:]
+    /// Named styles items use by reference ("useStyle"): the preset's "styles" (LinkedStyles).
+    @Published private(set) var styles: [String: [String: JSONValue]] = [:]
+    /// Stand-ins the Style tab edits a style through, by style and item type.
+    private var styleEditors: [String: EditorItem] = [:]
     @Published var loadError: String?
     @Published var lastSaved: Date?
 
@@ -443,12 +452,15 @@ final class PresetDocument: ObservableObject {
     private var serialized: String {
         var root: [String: JSONValue] = ["stripe": .number(1), "items": .array(items.map { $0.json })]
         if !bar.isEmpty { root["bar"] = .object(bar) }
+        if !styles.isEmpty { root["styles"] = .object(styles.mapValues { .object($0) }) }
         return JSONValue.object(root).pretty() + "\n"
     }
 
     private func read(_ root: JSONValue) {
         let list = root.array ?? root.object?["items"]?.array ?? []
         bar = root.object?["bar"]?.object ?? [:]
+        styles = (root.object?["styles"]?.object ?? [:]).compactMapValues { $0.object }
+        styleEditors = [:]
         items = list.compactMap { $0.object }.map { EditorItem(fields: $0, document: self) }
     }
 
@@ -458,6 +470,85 @@ final class PresetDocument: ObservableObject {
         updated[path: path] = value
         guard updated != bar else { return }
         bar = updated
+        scheduleSave()
+    }
+
+    // MARK: Linked styles
+
+    var styleNames: [String] { styles.keys.sorted { $0.localizedStandardCompare($1) == .orderedAscending } }
+
+    /// Every item (at any depth) that uses the style.
+    func items(usingStyle name: String) -> [EditorItem] {
+        func collect(_ list: [EditorItem]) -> [EditorItem] {
+            list.filter { $0.fields[LinkedStyles.key]?.string == name } + list.flatMap { collect($0.children ?? []) }
+        }
+        return collect(items)
+    }
+
+    /// An item standing in for the style, for the Style tab to edit: set up as
+    /// an item of `type`, so it offers what that type can have; each change
+    /// writes the style back and saves.
+    func styleEditor(_ name: String, type: String) -> EditorItem {
+        let id = name + "\u{0}" + type
+        if let editor = styleEditors[id] { return editor }
+        var fields = styles[name] ?? [:]
+        fields["type"] = .string(type)
+        let editor = EditorItem(fields: fields, document: self)
+        editor.onChange = { [weak self, weak editor] in
+            guard let self = self, let editor = editor else { return }
+            var style = editor.fields
+            style.removeValue(forKey: "type")
+            self.styles[name] = style
+            // Other stand-ins for this style (other types) pick up the change.
+            for (key, other) in self.styleEditors where key.hasPrefix(name + "\u{0}") && other !== editor {
+                other.fields = style.merging(["type": other.fields["type"] ?? .string(type)]) { $1 }
+            }
+        }
+        styleEditors[id] = editor
+        return editor
+    }
+
+    /// Makes a style from the item's look: its look keys move into the style,
+    /// and the item uses it. Returns false if the name is taken or empty.
+    @discardableResult
+    func makeStyle(_ name: String, from item: EditorItem) -> Bool {
+        let name = name.trimmingCharacters(in: .whitespaces)
+        guard !name.isEmpty, styles[name] == nil else { return false }
+        var style: [String: JSONValue] = [:]
+        for key in LinkedStyles.lookKeys {
+            if let value = item.fields[key] {
+                style[key] = value
+                item.fields.removeValue(forKey: key)
+            }
+        }
+        styles[name] = style
+        item.fields[LinkedStyles.key] = .string(name)
+        item.changed()
+        return true
+    }
+
+    func renameStyle(_ name: String, to newName: String) -> Bool {
+        let newName = newName.trimmingCharacters(in: .whitespaces)
+        guard !newName.isEmpty, newName != name, styles[newName] == nil, let style = styles[name] else { return false }
+        styles[newName] = style
+        styles.removeValue(forKey: name)
+        styleEditors = styleEditors.filter { !$0.key.hasPrefix(name + "\u{0}") }
+        for item in items(usingStyle: name) {
+            item.fields[LinkedStyles.key] = .string(newName)
+            item.objectWillChange.send()
+        }
+        scheduleSave()
+        return true
+    }
+
+    /// Removes the style; items that used it keep only their own settings.
+    func deleteStyle(_ name: String) {
+        for item in items(usingStyle: name) {
+            item.fields.removeValue(forKey: LinkedStyles.key)
+            item.objectWillChange.send()
+        }
+        styles.removeValue(forKey: name)
+        styleEditors = styleEditors.filter { !$0.key.hasPrefix(name + "\u{0}") }
         scheduleSave()
     }
 

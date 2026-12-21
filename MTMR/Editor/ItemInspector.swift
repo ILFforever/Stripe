@@ -249,6 +249,10 @@ struct ItemInspector: View {
                 }
             }
         }
+        // A named style shared with other items; the item's own look below wins over it.
+        if item.info.supportsIcon || item.info.supportsBackground, item.type != "card", let document = item.document {
+            LinkedStyleSection(item: item, document: document).id("style-\(item.id)")
+        }
         if item.info.supportsIcon || item.info.supportsBackground {
             StyleEditor(item: item, whileOn: false).id(item.id)
         } else if item.info.designs == nil {

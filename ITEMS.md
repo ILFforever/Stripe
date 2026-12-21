@@ -16,7 +16,7 @@ A bar is saved as a Stripe document: its own settings under `"bar"`, and its ite
   "items": [ … ] }
 ```
 
-`"background"` is one of `{ "color": … }`, `{ "gradient": [left, right] }`, `{ "pattern": "stripes" | "grid" | "dots" | "carbon", "colors": [background, lines] }` or `{ "video": "name.mov", "pauseOnBattery": true }` (a file in Stripe's Backgrounds folder). `"glassKeys"` (Theme › Keys in Settings) draws every key as translucent glass so the background shows through; a key's own `"glass": true` or `false` (its Style tab's Background: Glass or Standard) overrides it. A plain list of items (MTMR's format) is still read, and is saved as a document from then on.
+`"background"` is one of `{ "color": … }`, `{ "gradient": [left, right] }`, `{ "pattern": "stripes" | "grid" | "dots" | "carbon", "colors": [background, lines] }` or `{ "video": "name.mov", "pauseOnBattery": true }` (a file in Stripe's Backgrounds folder). `"styles"` holds named looks items share (see Linked styles below). `"glassKeys"` (Theme › Keys in Settings) draws every key as translucent glass so the background shows through; a key's own `"glass": true` or `false` (its Style tab's Background: Glass or Standard) overrides it. A plain list of items (MTMR's format) is still read, and is saved as a document from then on.
 
 ## Kinds
 
@@ -185,12 +185,29 @@ Each type's own keys (e.g. `refreshInterval`, `formatTemplate`, `showPercentage`
 
 **Bluetooth batteries.** `bluetooth` shows the battery level of the connected Bluetooth device lowest on charge, with its icon (AirPods, mouse, keyboard…); a tap lists every connected device's level across the bar (AirPods as left, right and case). Levels turn orange at 20% and red at 10%. `"showLowest": false` shows only a headphones icon on the key. Levels come from System Information, and for Apple's mice, keyboards and trackpads also from the I/O Registry, every `"refreshInterval"` seconds (300 by default) and on each tap. Devices that don't report a battery to macOS aren't listed.
 
+## Linked styles
+A look several items share, edited in one place. The preset names styles under `"styles"`, and an item uses one with `"useStyle"`:
+
+```json
+{ "stripe": 1,
+  "styles": { "Accent": { "background": "#0A84FF", "cornerRadius": 15, "fontWeight": "semibold" } },
+  "items": [ { "type": "staticButton", "title": "Deploy", "useStyle": "Accent" },
+             { "type": "dnd", "useStyle": "Accent", "background": "#333333" } ] }
+```
+
+- Changing a style changes every item that uses it, inside groups, folders, popovers and cards too.
+- Anything an item sets itself wins over its style (above, Do Not Disturb keeps its own background).
+- A style holds looks: any of the item's attributes except what it is, holds, does and where it sits (`type`, `items`, `cards`, `actions`, `align`, `when`, `activeWhen`), which a style can't set.
+- Each preset has its own styles; a per-app preset doesn't see the main preset's.
+- In Settings, the Style tab's Linked Style box picks the item's style, makes a new one from the item's look (its look moves into the style), and renames or deletes it (items that used a deleted style keep only their own settings). Edit the style turns on the style's own Look and While on boxes below; changes there apply to every item using it.
+
 ## Precedence
 1. **The preset beats defaults.** Anything set on an item wins over the built-in look (and, once themes land, over the theme).
-2. **On state beats normal**, only while on, and only for the attributes that are set.
-3. **Pressed beats on**, while the finger is down: `pressedBackground` over `activeBackground`.
-4. **`activeWhen` beats built-in state** on toggles.
-5. **Global beats per-item** for haptics: the menu-bar switch turns everything off.
+2. **The item beats its linked style**: a style only fills in what the item leaves unset.
+3. **On state beats normal**, only while on, and only for the attributes that are set.
+4. **Pressed beats on**, while the finger is down: `pressedBackground` over `activeBackground`.
+5. **`activeWhen` beats built-in state** on toggles.
+6. **Global beats per-item** for haptics: the menu-bar switch turns everything off.
 
 ## Known gaps
 - **Fixed-action keys** (e.g. `mute`, `play`) show an Actions section in Settings, but a preset action on them is ignored.

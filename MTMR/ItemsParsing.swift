@@ -9,8 +9,12 @@ extension Data {
         guard let json = utf8string?.stripComments().data(using: .utf8),
               let root = try? JSONSerialization.jsonObject(with: json, options: [.fragmentsAllowed]) else { return nil }
         if root is [Any] { return (json, BarSettings()) }
-        guard let document = root as? [String: Any], let items = document["items"] as? [Any],
-              let itemsData = try? JSONSerialization.data(withJSONObject: items) else { return nil }
+        guard let document = root as? [String: Any], var items = document["items"] as? [Any] else { return nil }
+        // Named styles ("styles") filled in under each item's own settings (LinkedStyles).
+        if let styles = document["styles"] as? [String: Any], !styles.isEmpty {
+            items = LinkedStyles.apply(styles, to: items)
+        }
+        guard let itemsData = try? JSONSerialization.data(withJSONObject: items) else { return nil }
         return (itemsData, BarSettings(json: document["bar"] as? [String: Any] ?? [:]))
     }
 
