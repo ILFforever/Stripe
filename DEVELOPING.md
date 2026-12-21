@@ -12,6 +12,8 @@ make            # build build/Stripe.app for this Mac
 make run        # build, then relaunch from build/
 make install    # build, copy to /Applications, relaunch (use this day to day)
 make universal  # arm64 + x86_64
+make test       # build and run the unit tests
+make BUILD=build-x   # build in build-x/ instead, e.g. for a second checkout or agent
 ```
 
 Builds are incremental and parallel: swiftc recompiles only the files that
@@ -23,8 +25,19 @@ objects live in `build/obj/<arch>/swift/`; `make clean` starts over.
 `libswiftCompatibility56.a`), which some Command Line Tools installs only ship
 for Apple silicon; the link then fails with "fat file missing arch 'x86_64'".
 
-`MTMR.xcodeproj` is out of date (it doesn't list files added in the fork and still
-references Sparkle). The Makefile is the supported build.
+The Makefile is the only build. Upstream's `MTMR.xcodeproj` (and its xcodebuild
+release scripts) was removed: it listed 40 of the 100 sources, still linked
+Sparkle, and couldn't be updated or checked without Xcode. CI runs `make test` and
+`make universal`.
+
+### Tests
+
+`make test` compiles the app's sources (all but `main.swift`) with `MTMRTests/*.swift`
+into `build/StripeTests` and runs it. The tests use swift-testing (`import Testing`,
+`@Test`, `#expect`), which ships with the Command Line Tools; XCTest doesn't. They
+cover the preset parser and pure logic: anything that doesn't need the Touch Bar,
+a window or the user's files. Don't touch `TouchBarController.shared` from a test:
+it builds the bar.
 
 ### Signing
 
@@ -118,6 +131,15 @@ to stderr), so `log` works however Stripe was launched.
 
 - Items that run background work (timers, processes, audio listeners) conform to
   `TearDownable` and stop it in `tearDown()`; the bar calls it when replacing them.
+- Closures an item keeps (its actions, timers, schedulers, observers) capture it
+  `[weak self]`. A strong capture is a cycle: the item is never freed, and its
+  work runs on after every rebuild.
+- Repeating work for the bar uses `RepeatingTimer` (RepeatingTimer.swift): it has a
+  tolerance, stops while the displays sleep and fires on waking, and can tick on
+  the minute. Shared samplers (`PerformanceStats`) run only while something holds
+  a `use()` token.
+- Only set an item's `image` or `minimumTitleWidth` when it changed: each set
+  redraws or relays out the key, and polling items did it every second.
 - Only one system-modal bar shows at a time, and `NSPopoverTouchBarItem` can't open
   from one, so sub-bars (groups, popovers) take over the main bar via
   `TouchBarController.showSubBar` / `restoreMainBar`.
@@ -130,7 +152,8 @@ Things that cost time to find out:
 
 - **Never do slow work on the main thread.** Apple Events (ScriptingBridge),
   process walks and per-frame redraws froze the bar for seconds, or cost 20% CPU.
-  Measure with `sample <pid> 10` and `ps -o time= -p <pid>` over 30s.
+  Measure with `sample <pid> 10` and `ps -o time= -p <pid>` over 30s, and
+  wakeups with `top -l 2 -stats pid,command,cpu,idlew -pid <pid>`.
 - **What's playing comes from MediaRemote, via the perl helper.** Since macOS
   15.4 it only answers Apple-signed processes (see NowPlaying.swift). Don't go
   back to asking apps and browser tabs.

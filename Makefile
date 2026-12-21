@@ -4,6 +4,7 @@
 #   make universal  build an arm64 + x86_64 app
 #   make run        build, then (re)launch it
 #   make install    copy to /Applications (replacing any existing copy)
+#   make test       build and run the unit tests (MTMRTests, swift-testing)
 #   make clean
 
 APP_NAME    := Stripe
@@ -37,7 +38,7 @@ FRAMEWORKS  := -framework DFRFoundation -framework MultitouchSupport \
                -framework CoreBrightness -framework CoreDisplay \
                -framework Cocoa -framework SwiftUI -framework Carbon -framework IOKit -framework ServiceManagement
 
-.PHONY: all universal run install clean FORCE
+.PHONY: all universal run install test clean FORCE
 all: $(APP)
 
 universal:
@@ -105,6 +106,40 @@ $(APP): $(BUILD)/$(APP_NAME) $(HELPER) $(SRC)/Info.plist $(SRC)/MTMR.entitlement
 	codesign --force --sign "$(SIGN_ID)" $(CONTENTS)/Resources/NowPlayingHelper.dylib
 	codesign --force --sign "$(SIGN_ID)" --entitlements $(SRC)/MTMR.entitlements $(APP)
 	@echo "==> built $(APP)"
+
+# Unit tests: the app's sources (but main.swift) and MTMRTests/*.swift in one test
+# executable, run with swift-testing, which ships with the Command Line Tools
+# (XCTest doesn't). TESTING_FW and TESTING_PLUGINS point at it.
+# The Command Line Tools' locations first, then Xcode's (for CI).
+DEV_DIR         := $(shell xcode-select -p)
+XCODE_PLATFORM  := $(DEV_DIR)/Platforms/MacOSX.platform/Developer
+TESTING_FW      ?= $(firstword $(patsubst %/,%,$(dir $(wildcard $(DEV_DIR)/Library/Developer/Frameworks/Testing.framework \
+                     $(XCODE_PLATFORM)/Library/Frameworks/Testing.framework))) $(DEV_DIR)/Library/Developer/Frameworks)
+TESTING_LIB     ?= $(firstword $(wildcard $(DEV_DIR)/Library/Developer/usr/lib $(XCODE_PLATFORM)/usr/lib))
+TESTING_PLUGINS ?= $(firstword $(wildcard $(DEV_DIR)/usr/lib/swift/host/plugins/testing \
+                     $(DEV_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/host/plugins/testing))
+TEST_SRCS       := $(wildcard MTMRTests/*.swift)
+TEST_BIN        := $(BUILD)/StripeTests
+
+$(TEST_BIN): $(SWIFT_SRCS) $(TEST_SRCS) $(C_SRCS) $(wildcard $(SRC)/CBridge/*.h) Makefile
+	@mkdir -p $(OBJ)/tests/c $(OBJ)/tests/swift
+	@arch=$$(uname -m); target=$$arch-apple-macos$(MIN_MACOS); \
+	for f in $(C_SRCS); do \
+	  o=$(OBJ)/tests/c/$$(basename $$f).o; \
+	  [ "$$o" -nt "$$f" ] || clang -c -target $$target -isysroot $(SDK) -fobjc-arc -fmodules -O0 -w \
+	    -I $(SRC)/CBridge $$f -o $$o || exit 1; \
+	done; \
+	srcs="$(abspath $(filter-out $(SRC)/main.swift,$(SWIFT_SRCS)) $(TEST_SRCS))"; \
+	build-support/output-file-map.sh $(abspath $(OBJ))/tests/swift $$srcs > $(OBJ)/tests/swift/map.json; \
+	swiftc -target $$target -sdk $(SDK) -Onone -swift-version 5 -parse-as-library -incremental -j$(JOBS) \
+	  -output-file-map $(OBJ)/tests/swift/map.json \
+	  -module-name StripeTests -import-objc-header $(BRIDGE_HDR) -I $(SRC)/CBridge \
+	  $(FW_FLAGS) $(FRAMEWORKS) -F $(TESTING_FW) $(if $(TESTING_PLUGINS),-plugin-path $(TESTING_PLUGINS)) \
+	  -Xlinker -rpath -Xlinker $(TESTING_FW) -Xlinker -rpath -Xlinker $(TESTING_LIB) \
+	  $$srcs $(OBJ)/tests/c/*.o -o $@
+
+test: $(TEST_BIN)
+	$(TEST_BIN)
 
 run: $(APP)
 	-pkill -x $(APP_NAME); sleep 1
