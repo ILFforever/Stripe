@@ -111,6 +111,26 @@ struct Theme {
 
     var readouts = Readouts()
 
+    /// What the widgets Stripe draws itself share, so they match each other (and
+    /// the system's own keys) and a theme can change them in one place.
+    struct Chrome {
+        /// The standard key's rounding, for keys and slider panels Stripe draws.
+        var keyRadius: CGFloat = 6
+        /// The gray of a key Stripe draws (a slider's panel).
+        var keyFill = NSColor(white: 1, alpha: 0.14)
+        /// Tiles and controls inside a panel (Battery Overview, Claude, Now Playing).
+        var tileRadius: CGFloat = 7
+        var tileFill = NSColor(white: 1, alpha: 0.1)
+        /// A tile's small caption above its value, and the units and words beside a value.
+        var captionText = NSColor(white: 1, alpha: 0.5)
+        var secondaryText = NSColor(white: 1, alpha: 0.6)
+        /// A thin progress track (a song's): its height and its unfilled part.
+        var trackHeight: CGFloat = 3
+        var track = NSColor(white: 1, alpha: 0.22)
+    }
+
+    var chrome = Chrome()
+
     /// Matches macOS's own Touch Bar controls (measured from the system volume
     /// control): a small light-gray circle with a bold black ✕.
     static let stripe = Theme(
@@ -147,7 +167,7 @@ enum StripeKeys {
     /// Text buttons are pills.
     static let pillTypes: Set<String> = ["staticButton", "appleScriptTitledButton", "inputsource"]
     static let pillRadius = ItemStyle.barHeight / 2
-    static let standardRadius: CGFloat = 6
+    static let standardRadius = Theme.stripe.chrome.keyRadius
 
     /// SF Symbols in place of MTMR's pictures, matching the system's own keys.
     static let symbols = [

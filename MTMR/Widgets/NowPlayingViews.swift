@@ -80,7 +80,7 @@ final class MediaKeyView: NSView {
         onTap = action
         super.init(frame: .zero)
         wantsLayer = true
-        layer?.cornerRadius = 6
+        layer?.cornerRadius = Theme.current.chrome.keyRadius
         let press = NSPressGestureRecognizer(target: self, action: #selector(handlePress(_:)))
         press.minimumPressDuration = 0
         press.allowableMovement = .greatestFiniteMagnitude
@@ -218,16 +218,17 @@ final class TrackProgressView: NSView {
     var fraction: Double = 0 { didSet { needsDisplay = true } }
     var dimmed = false { didSet { needsDisplay = true } }
 
-    override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: 3) }
+    override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: Theme.current.chrome.trackHeight) }
 
     override func draw(_: NSRect) {
-        let track = NSRect(x: 0, y: (bounds.height - 3) / 2, width: bounds.width, height: 3)
-        NSColor(white: 1, alpha: 0.22).setFill()
-        NSBezierPath(roundedRect: track, xRadius: 1.5, yRadius: 1.5).fill()
+        let chrome = Theme.current.chrome, h = chrome.trackHeight
+        let track = NSRect(x: 0, y: (bounds.height - h) / 2, width: bounds.width, height: h)
+        chrome.track.setFill()
+        NSBezierPath(roundedRect: track, xRadius: h / 2, yRadius: h / 2).fill()
         var filled = track
         filled.size.width = track.width * CGFloat(min(max(fraction, 0), 1))
         NSColor(white: 1, alpha: dimmed ? 0.5 : 1).setFill()
-        NSBezierPath(roundedRect: filled, xRadius: 1.5, yRadius: 1.5).fill()
+        NSBezierPath(roundedRect: filled, xRadius: h / 2, yRadius: h / 2).fill()
     }
 }
 

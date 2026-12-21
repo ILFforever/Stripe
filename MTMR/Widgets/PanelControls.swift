@@ -94,7 +94,8 @@ final class PanelActionButton: PanelPressView {
     override func draw(_: NSRect) {
         let fill = pressed ? tint.blended(withFraction: 0.25, of: .white) ?? tint : tint
         fill.setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: 7, yRadius: 7).fill()
+        let radius = Theme.current.chrome.tileRadius
+        NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
         let text = NSAttributedString(string: title, attributes: [.font: Self.font, .foregroundColor: NSColor.white])
         let config = NSImage.SymbolConfiguration(pointSize: 12, weight: .bold)
             .applying(NSImage.SymbolConfiguration(paletteColors: [.white]))
@@ -147,8 +148,9 @@ final class PanelSegments: PanelPressView {
     }
 
     override func draw(_: NSRect) {
-        NSColor(white: 1, alpha: 0.1).setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: 7, yRadius: 7).fill()
+        let chrome = Theme.current.chrome
+        chrome.tileFill.setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: chrome.tileRadius, yRadius: chrome.tileRadius).fill()
         for index in glyphs.indices {
             let lit = index == selected
             let touching = pressed && segment(at: pressPoint) == index

@@ -289,7 +289,7 @@ final class ClaudeStatusView: NSView {
         self.model = model
         super.init(frame: .zero)
         wantsLayer = true
-        layer?.cornerRadius = 7
+        layer?.cornerRadius = Theme.current.chrome.tileRadius
         layer?.masksToBounds = true
         setContentHuggingPriority(.init(1), for: .horizontal)
         setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -422,10 +422,11 @@ final class ClaudeStatsTilesView: NSView {
             let width = ceil(content) + 2 * pad
             guard x + width <= bounds.width + 0.5 else { break }
             let rect = CGRect(x: x, y: 0, width: width, height: bounds.height)
-            c.setFillColor(CGColor(gray: 1, alpha: 0.1))
-            c.addPath(CGPath(roundedRect: rect, cornerWidth: 7, cornerHeight: 7, transform: nil))
+            let chrome = Theme.current.chrome
+            c.setFillColor(chrome.tileFill.cgColor)
+            c.addPath(CGPath(roundedRect: rect, cornerWidth: chrome.tileRadius, cornerHeight: chrome.tileRadius, transform: nil))
             c.fillPath()
-            DetailsRenderer.text(tile.caption, Self.captionFont, NSColor(white: 1, alpha: 0.5), at: NSPoint(x: x + pad, y: 3))
+            DetailsRenderer.text(tile.caption, Self.captionFont, chrome.captionText, at: NSPoint(x: x + pad, y: 3))
             var vx = x + pad
             if let g = tile.gauge {
                 DetailsRenderer.gauge(c, x: vx, y: 19, pct: g, width: Self.gaugeWidth)
@@ -433,7 +434,7 @@ final class ClaudeStatsTilesView: NSView {
             }
             DetailsRenderer.text(tile.value, Self.valueFont, .white, at: NSPoint(x: vx, y: 12))
             vx += w(tile.value, Self.valueFont)
-            DetailsRenderer.text(tile.detail, Self.detailFont, NSColor(white: 1, alpha: tile.dim ? 0.5 : 0.6),
+            DetailsRenderer.text(tile.detail, Self.detailFont, tile.dim ? chrome.captionText : chrome.secondaryText,
                                  at: NSPoint(x: vx, y: 14))
             x += width + 6
         }

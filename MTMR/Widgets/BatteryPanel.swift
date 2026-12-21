@@ -430,7 +430,7 @@ final class PanelBackButton: NSView {
         onTap = action
         super.init(frame: .zero)
         wantsLayer = true
-        layer?.cornerRadius = 7
+        layer?.cornerRadius = Theme.current.chrome.tileRadius
         // Tracks the whole press (down, moves, up), not just the tap, so the
         // highlight shows as soon as a finger lands.
         let press = NSPressGestureRecognizer(target: self, action: #selector(handlePress(_:)))
@@ -486,8 +486,8 @@ final class PanelTile: NSView {
          compressible: Bool = false) {
         super.init(frame: .zero)
         wantsLayer = true
-        layer?.backgroundColor = NSColor(white: 1, alpha: 0.1).cgColor
-        layer?.cornerRadius = 7
+        layer?.backgroundColor = Theme.current.chrome.tileFill.cgColor
+        layer?.cornerRadius = Theme.current.chrome.tileRadius
 
         let stack = NSStackView(views: [caption, content])
         stack.orientation = .vertical
@@ -520,7 +520,7 @@ final class PanelTile: NSView {
     static func caption(_ text: String = "") -> NSTextField {
         let label = NSTextField(labelWithString: text)
         label.font = NSFont.systemFont(ofSize: 9, weight: .semibold)
-        label.textColor = NSColor(white: 1, alpha: 0.5)
+        label.textColor = Theme.current.chrome.captionText
         return label
     }
 
@@ -536,7 +536,7 @@ final class PanelTile: NSView {
         for (string, isValue) in parts {
             result.append(NSAttributedString(string: string, attributes: [
                 .font: NSFont.monospacedDigitSystemFont(ofSize: isValue ? 14 : 12, weight: isValue ? .semibold : .regular),
-                .foregroundColor: isValue ? NSColor.white : NSColor(white: 1, alpha: 0.6),
+                .foregroundColor: isValue ? NSColor.white : Theme.current.chrome.secondaryText,
             ]))
         }
         return result

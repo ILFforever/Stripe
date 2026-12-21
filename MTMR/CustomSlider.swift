@@ -124,8 +124,8 @@ extension NSSlider {
         row.edgeInsets = NSEdgeInsets(top: 0, left: 12, bottom: 0, right: 12)
         // Sit on a rounded gray panel, like the Control Strip's expanded sliders.
         row.wantsLayer = true
-        row.layer?.backgroundColor = NSColor(white: 1, alpha: 0.14).cgColor
-        row.layer?.cornerRadius = 6 // matches the standard Touch Bar key rounding
+        row.layer?.backgroundColor = Theme.current.chrome.keyFill.cgColor
+        row.layer?.cornerRadius = Theme.current.chrome.keyRadius // the standard Touch Bar key rounding
         row.heightAnchor.constraint(equalToConstant: 30).isActive = true // full bar height, like the buttons
         return row
     }

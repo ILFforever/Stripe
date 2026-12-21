@@ -416,13 +416,14 @@ class MusicBarItem: CustomButtonTouchBarItem, TearDownable, Contracting {
         let size = NSSize(width: width, height: 22)
         let image = NSImage(size: size, flipped: true) { _ in
             text.draw(with: NSRect(x: 0, y: 0, width: width, height: 15), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
-            let track = NSRect(x: 0, y: 17, width: width, height: 3)
-            NSColor(white: 1, alpha: 0.22).setFill()
-            NSBezierPath(roundedRect: track, xRadius: 1.5, yRadius: 1.5).fill()
+            let chrome = Theme.current.chrome, h = chrome.trackHeight
+            let track = NSRect(x: 0, y: 17, width: width, height: h)
+            chrome.track.setFill()
+            NSBezierPath(roundedRect: track, xRadius: h / 2, yRadius: h / 2).fill()
             var filled = track
             filled.size.width = width * CGFloat(min(max(fraction, 0), 1))
             NSColor(white: 1, alpha: dimmed ? 0.5 : 1).setFill()
-            NSBezierPath(roundedRect: filled, xRadius: 1.5, yRadius: 1.5).fill()
+            NSBezierPath(roundedRect: filled, xRadius: h / 2, yRadius: h / 2).fill()
             return true
         }
         return StripeReadout.attachment(image, size: size)
