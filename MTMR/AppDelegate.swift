@@ -15,6 +15,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var fileSystemSource: DispatchSourceFileSystemObject?
 
     func applicationDidFinishLaunching(_: Notification) {
+        // Starts watching for the displays sleeping, so readouts pause from the first time.
+        _ = BarActivity.shared
         // Checked quietly; the prompt comes only when a key-simulating button is used.
         NSLog("Stripe: Accessibility permission \(AccessibilityPermission.isGranted ? "granted" : "not granted yet")")
 

@@ -288,6 +288,7 @@ final class BatteryPanel: NSObject, NSTouchBarDelegate {
             content.view.animator().alphaValue = 1
         }
         timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.refresh() }
+        timer?.tolerance = 0.3
     }
 
     /// Fades the panel out, then brings back the main bar.

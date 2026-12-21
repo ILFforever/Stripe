@@ -87,6 +87,7 @@ final class BatteryHistory {
         timer = Timer.scheduledTimer(withTimeInterval: BatteryHistory.interval, repeats: true) { [weak self] _ in
             self?.record()
         }
+        timer?.tolerance = 5
     }
 
     /// Adds the current charge now, e.g. when the panel opens, so the graph ends at the present.

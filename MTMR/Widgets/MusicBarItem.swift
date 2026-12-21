@@ -101,7 +101,7 @@ class MusicBarItem: CustomButtonTouchBarItem, TearDownable, Contracting {
     /// which sets "bordered" after the item is built.
     private let keyBackground = KeyBackgroundView()
     private var keyWanted = false
-    private var marqueeTimer: Timer?
+    private var marqueeTimer: RepeatingTimer?
     private var observer: NSObjectProtocol?
     /// What's shown, so a refresh with the same track leaves the marquee where it is.
     private var shownTitle = ""
@@ -273,7 +273,7 @@ class MusicBarItem: CustomButtonTouchBarItem, TearDownable, Contracting {
             showStripe()
             // The elapsed time and the progress move while playing.
             if playing, !track.isEmpty {
-                marqueeTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.showStripe() }
+                marqueeTimer = RepeatingTimer(interval: 1) { [weak self] in self?.showStripe() }
             }
             return
         }
@@ -292,8 +292,7 @@ class MusicBarItem: CustomButtonTouchBarItem, TearDownable, Contracting {
             title = " " + track
         } else {
             title = " " + track + "     "
-            marqueeTimer = Timer.scheduledTimer(timeInterval: 0.25, target: self, selector: #selector(marquee),
-                                                userInfo: nil, repeats: true)
+            marqueeTimer = RepeatingTimer(interval: 0.25, tolerance: 0.02) { [weak self] in self?.marquee() }
         }
     }
 

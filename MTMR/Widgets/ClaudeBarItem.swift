@@ -209,6 +209,11 @@ final class ClaudeTicker {
         ClaudeStatusModel.shared.onMoodChange = { _ in
             NotificationCenter.default.post(name: ClaudeTicker.moodChanged, object: nil)
         }
+        // Nothing to animate (or poll the hooks' files for) while the displays sleep.
+        NotificationCenter.default.addObserver(forName: BarActivity.didChange, object: nil, queue: .main) { [weak self] _ in
+            self?.reschedule()
+            if BarActivity.shared.isAwake { self?.fire() }
+        }
     }
 
     func subscribe(_ tick: @escaping () -> Void) -> Subscription {
@@ -220,7 +225,7 @@ final class ClaudeTicker {
 
     private func reschedule() {
         subscribers.removeAll { $0.subscription == nil }
-        let wanted: TimeInterval = subscribers.isEmpty ? 0
+        let wanted: TimeInterval = subscribers.isEmpty || !BarActivity.shared.isAwake ? 0
             : (ClaudeStatusModel.shared.mood == .idle && !ClaudePanel.shared.isOpen ? 1.0 / 12 : 1.0 / 30)
         guard wanted != interval else { return }
         interval = wanted

@@ -460,6 +460,7 @@ final class NowPlayingPanel: NSObject, NSTouchBarDelegate {
         }
         // The position moves every second while playing.
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.refresh() }
+        timer?.tolerance = 0.1
         observer = NotificationCenter.default.addObserver(forName: NowPlaying.didChange, object: nil, queue: .main) {
             [weak self] _ in self?.refresh()
         }
