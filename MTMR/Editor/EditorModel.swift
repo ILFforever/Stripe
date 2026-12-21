@@ -582,6 +582,7 @@ struct ItemTypeInfo {
         case "timer": return ("timer", "Built in, a ring and time left while running")
         case "audioOutput": return ("hifispeaker", "Built in, follows the output device")
         case "disk": return ("internaldrive", nil)
+        case "clipboard": return ("doc.on.clipboard", nil)
         case "claude": return (ItemGlyph.claude, "Built in, Claude's mascot, animated")
         case "dnd": return ("moon", "Built in, filled while on")
         case "caffeinate": return ("cup.and.saucer", "Built in, filled while on")
@@ -823,6 +824,11 @@ enum ItemCatalog {
         simple("nightShift", "Night Shift", "sun.haze", "System"),
         simple("darkMode", "Dark Mode", "circle.lefthalf.filled", "System"),
         simple("inputsource", "Input Source", "globe", "System"),
+        ItemTypeInfo(type: "clipboard", name: "Clipboard History", symbol: "doc.on.clipboard", category: "System", defaults: [:],
+                     fields: [FieldSpec(path: "count", label: "Show the last", kind: .number(placeholder: "8"),
+                                        help: "Copies, up to 20"),
+                              FieldSpec(path: "paste", label: "Paste when tapped", kind: .toggle(default: true),
+                                        help: "Off: only copies it")]),
         ItemTypeInfo(type: "screenshot", name: "Screenshot", symbol: "camera.viewfinder", category: "System", defaults: [:],
                      fields: [FieldSpec(path: "tap", label: "Tap", kind: .segments(ItemCatalog.screenshotModes, fallback: "toolbar"),
                                         help: "Toolbar opens macOS's Screenshot controls", section: "Capture"),

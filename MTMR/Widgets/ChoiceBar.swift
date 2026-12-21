@@ -55,7 +55,21 @@ final class ChoiceBar: NSObject, NSTouchBarDelegate {
     func touchBar(_: NSTouchBar, makeItemForIdentifier identifier: NSTouchBarItem.Identifier) -> NSTouchBarItem? {
         guard identifier == rowIdentifier else { return nil }
         let theme = Theme.current
-        let views: [NSView] = choices.compactMap { makeChoice($0).view }
+        let row = NSStackView(views: choices.compactMap { makeChoice($0).view })
+        row.orientation = .horizontal
+        row.spacing = theme.choices.spacing
+        // Scrolls when the choices are wider than the bar (a long clipboard history).
+        row.frame = NSRect(origin: .zero, size: NSSize(width: row.fittingSize.width, height: 30))
+        let scroller = NSScrollView(frame: row.frame)
+        scroller.documentView = row
+        scroller.drawsBackground = false
+        scroller.contentView.drawsBackground = false
+        scroller.hasHorizontalScroller = false
+        scroller.heightAnchor.constraint(equalToConstant: 30).isActive = true
+        let natural = scroller.widthAnchor.constraint(equalToConstant: row.fittingSize.width)
+        natural.priority = .defaultHigh
+        natural.isActive = true
+        let views: [NSView] = [scroller]
         let closeView: NSView = CloseButtonView(theme: theme.closeButton) { [weak self] in self?.close() }
         let dismissArea: NSView = DismissArea { [weak self] in self?.close() }
         var all: [NSView] = views

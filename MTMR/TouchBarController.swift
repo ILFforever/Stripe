@@ -97,6 +97,8 @@ extension ItemType {
             return "com.ilfforever.stripe.audioOutput."
         case .disk:
             return "com.ilfforever.stripe.disk."
+        case .clipboard:
+            return "com.ilfforever.stripe.clipboard."
         }
     }
 }
@@ -670,6 +672,9 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
                                          closeSide: item.align == .left ? .left : .right)
         case let .disk(path, show, refreshInterval):
             barItem = DiskBarItem(identifier: identifier, path: path, show: show, refreshInterval: refreshInterval)
+        case let .clipboard(count, paste):
+            barItem = ClipboardBarItem(identifier: identifier, count: count, paste: paste,
+                                       closeSide: item.align == .left ? .left : .right)
         case var .claude(options):
             // The panel's back chevron defaults to the item's side of the bar.
             if options.closeSide == nil { options.closeSide = item.align == .left ? .left : .right }

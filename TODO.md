@@ -4,7 +4,7 @@
 
 Picked for being quicker to reach on the bar than through a menu or window.
 
-- [ ] **Clipboard history**: a strip of the last few things copied; tap one to paste it.
+- [x] **Clipboard history**: a strip of the last few things copied; tap one to paste it.
 - [x] **Audio output switcher**: flip between speakers and headphones/AirPods, showing the current device. Pairs with the volume slider.
 - [x] **Timer / stopwatch**: tap to start, with preset lengths (5, 10, 25 min). Simpler than Pomodoro for everyday use.
 - [ ] **Window snapping**: keys for left half, right half, full screen and next display (uses the Accessibility permission the app already asks for).
