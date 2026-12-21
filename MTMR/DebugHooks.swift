@@ -9,7 +9,8 @@
 //    open --env STRIPE_DEBUG=1 build/Stripe.app
 //    swift -e 'import Foundation; DistributedNotificationCenter.default().postNotificationName(.init("com.ilfforever.stripe.debug"), object: "popover", deliverImmediately: true)'
 //
-//  Commands: "performance [cpu|gpu]" (open that performance page), "popover" (expand the first popover), "group" (open the first group),
+//  Commands: "performance [cpu|gpu]" (open that performance page), "back" (close an open
+//  panel as its back chevron does; bar switches are traced to the log), "popover" (expand the first popover), "group" (open the first group),
 //  "dismiss" (return to the main bar), "settings" (open the editor window),
 //  "select N" (select the Nth top-level item in the editor), "tap NAME" (tap the
 //  first item whose identifier contains NAME, e.g. "tap battery"), "press NAME"
@@ -35,6 +36,15 @@ enum DebugHooks {
         FileHandle.standardError.write((message + "\n").data(using: .utf8) ?? Data())
     }
     static let notification = Notification.Name("com.ilfforever.stripe.debug")
+
+    /// With debug on: logs `what` and the three callers above it.
+    static func trace(_ what: String) {
+        guard isEnabled else { return }
+        let callers = Thread.callStackSymbols.dropFirst(2).prefix(3).map { line in
+            line.split(separator: " ", omittingEmptySubsequences: true).dropFirst(3).prefix(1).joined()
+        }
+        log("Stripe trace: \(what) <- \(callers.joined(separator: " <- "))")
+    }
 
     /// Launched with STRIPE_DEBUG=1: debug commands, and extra logging (e.g. each touch on a deck).
     static let isEnabled = ProcessInfo.processInfo.environment["STRIPE_DEBUG"] == "1"
@@ -96,6 +106,10 @@ enum DebugHooks {
             default: background = .none
             }
             TouchBarController.shared.basicView?.background?.background = background
+        case "back":
+            // Closes the open panel the way its back chevron does.
+            PerformancePanel.shared.close()
+            ChoiceBar.closeShown()
         case let page where page.hasPrefix("performance"):
             // "performance", "performance cpu" or "performance gpu": opens that page.
             let kind = PerformancePanelOptions.Kind(rawValue: String(page.dropFirst(12))) ?? .unified

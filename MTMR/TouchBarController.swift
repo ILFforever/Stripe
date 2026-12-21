@@ -193,6 +193,7 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
     /// change keep running as they are; only new or changed ones are built (see
     /// createItems), so an edit doesn't blank the bar or restart every widget.
     func createAndUpdatePreset(newJsonItems: [BarItemDefinition], keys: [String]? = nil) {
+        DebugHooks.trace("createAndUpdatePreset")
         if touchBar == nil {
             touchBar = NSTouchBar()
         }
@@ -312,6 +313,7 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
     }
 
     func updateActiveApp() {
+        DebugHooks.trace("updateActiveApp")
         let desiredPreset = perAppPresetPath ?? lastPresetPath
         if !desiredPreset.isEmpty, desiredPreset != currentPresetPath {
             loadPreset(path: desiredPreset) // calls back into updateActiveApp
@@ -502,6 +504,7 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
     /// the `backSide` end if one is given.
     func showSubBar(identifiers: [NSTouchBarItem.Identifier], delegate: NSTouchBarDelegate, tray: Bool = false,
                     backSide: Align? = nil) {
+        DebugHooks.trace("showSubBar \(type(of: delegate))")
         subBarOwner = delegate
         let views = identifiers.compactMap { delegate.touchBar?(touchBar, makeItemForIdentifier: $0)?.view }
         let row = NSStackView(views: views)
@@ -540,6 +543,7 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
 
     /// Returns from a sub-bar to the main bar.
     func restoreMainBar() {
+        DebugHooks.trace("restoreMainBar")
         if let folder = GroupBarItem.shown {
             GroupBarItem.shown = nil
             folder.tearDown()
@@ -563,6 +567,7 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
     }
 
     @objc private func dismissTouchBar() {
+        DebugHooks.trace("dismissTouchBar")
         if touchBarContainsAnyItems() {
             minimizeSystemModal(touchBar)
         }

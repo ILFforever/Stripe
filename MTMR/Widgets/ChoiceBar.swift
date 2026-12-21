@@ -49,6 +49,9 @@ final class ChoiceBar: NSObject, NSTouchBarDelegate {
         self.closeSide = closeSide
     }
 
+    /// Closes whichever panel is showing, as a tap on the empty rest does (debug "back").
+    static func closeShown() { shown?.close() }
+
     func open() {
         ChoiceBar.shown = self
         TouchBarController.shared.showSubBar(identifiers: [rowIdentifier], delegate: self)
@@ -58,9 +61,12 @@ final class ChoiceBar: NSObject, NSTouchBarDelegate {
     func close() {
         guard ChoiceBar.shown === self else { return }
         ChoiceBar.shown = nil
-        let restore = { [weak self] in
+        // Holds the panel strongly until it has faded: `shown` was its only other
+        // owner, so with a weak capture it was gone by the end of the fade and
+        // the bar stayed blank.
+        let restore = {
             // Unless something else (an app switch) has replaced the panel already.
-            if let self = self, TouchBarController.shared.subBarOwner === self { TouchBarController.shared.restoreMainBar() }
+            if TouchBarController.shared.subBarOwner === self { TouchBarController.shared.restoreMainBar() }
         }
         guard let slab = slab else { return restore() }
         NSAnimationContext.runAnimationGroup({ context in
