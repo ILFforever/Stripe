@@ -229,6 +229,7 @@ Press and hold the battery item to open its page across the bar (`"holdOpens": "
 - clipboard (recent copies; tap one to paste it)
 - shortcut (runs a named Apple Shortcut)
 - bluetooth (battery levels of AirPods, mice and keyboards)
+- temperature (CPU temperature and fan speed)
 
 > Media Keys
 

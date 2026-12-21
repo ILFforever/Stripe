@@ -11,7 +11,7 @@ Picked for being quicker to reach on the bar than through a menu or window.
 - [x] **Caffeinate**: a toggle that keeps the Mac awake, lit while on (same kind as `dnd`).
 - [x] **Screenshot**: a popover with area, window and screen. (A basic `screenshot` key exists: tap opens the macOS Screenshot toolbar, hold selects an area to the clipboard.)
 - [x] **Disk space**: a readout alongside CPU and memory.
-- [ ] **Temperature / fan**: a readout; needs the SMC, a private API, so riskier than the rest.
+- [x] **Temperature / fan**: a readout; needs the SMC, a private API, so riskier than the rest.
 - [x] **Bluetooth devices**: battery levels for AirPods, mouse and keyboard, in a popover.
 - [x] **Shortcuts runner**: runs a named Apple Shortcut.
 

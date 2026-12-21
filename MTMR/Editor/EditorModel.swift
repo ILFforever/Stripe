@@ -675,6 +675,7 @@ struct ItemTypeInfo {
         case "disk": return ("internaldrive", nil)
         case "clipboard": return ("doc.on.clipboard", nil)
         case "bluetooth": return ("headphones", "Built in, the device lowest on battery")
+        case "temperature": return ("thermometer.medium", nil)
         case "windowSnap": return ("rectangle.lefthalf.inset.filled", "Built in, follows where it moves the window")
         case "claude": return (ItemGlyph.claude, "Built in, Claude's mascot, animated")
         case "dnd": return ("moon", "Built in, filled while on")
@@ -757,6 +758,7 @@ struct ItemTypeInfo {
         case "brightnessDown", "brightnessUp", "illuminationDown", "illuminationUp":
             return "MTMR's icon, on its own key"
         case "disk": return "Text on a key, like “212 GB free”"
+        case "temperature": return "Text on a key, like “62°C”"
         case "staticButton", "shortcut": return "A standard key with regular-weight text"
         case "appleScriptTitledButton": return "Standard key, regular text, ⏳ until first value"
         case "shellScriptTitledButton", "cpu", "currency", "weather", "yandexWeather",
@@ -879,6 +881,15 @@ enum ItemCatalog {
                               FieldSpec(path: "path", label: "Disk", kind: .text(placeholder: "/"),
                                         help: "Any folder on it; the startup disk when empty"),
                               FieldSpec(path: "refreshInterval", label: "Refresh every (s)", kind: .number(placeholder: "60"))]),
+        ItemTypeInfo(type: "temperature", name: "Temperature / Fan", symbol: "thermometer.medium", category: "Status", defaults: [:],
+                     fields: [FieldSpec(path: "show", label: "Show",
+                                        kind: .segments([("temperature", "Temperature"), ("fan", "Fan"), ("both", "Both")],
+                                                        fallback: "temperature"),
+                                        help: "A tap lists every reading"),
+                              FieldSpec(path: "units", label: "Units",
+                                        kind: .segments([("celsius", "°C"), ("fahrenheit", "°F")],
+                                                        fallback: Locale.current.usesMetricSystem ? "celsius" : "fahrenheit")),
+                              FieldSpec(path: "refreshInterval", label: "Refresh every (s)", kind: .number(placeholder: "5"))]),
         ItemTypeInfo(type: "network", name: "Network Speed", symbol: "arrow.up.arrow.down", category: "Status", defaults: ["flip": .bool(true)],
                      fields: [FieldSpec(path: "flip", label: "Upload on top", kind: .toggle(default: false)),
                               FieldSpec(path: "units", label: "Units", kind: .choice(["dynamic", "B/s", "KB/s", "MB/s", "GB/s"]))]),

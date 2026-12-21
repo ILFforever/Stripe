@@ -406,6 +406,7 @@ enum ItemType: Decodable {
     case clipboard(count: Int, paste: Bool)
     case shortcut(name: String)
     case bluetooth(showLowest: Bool, refreshInterval: Double)
+    case temperature(show: TemperatureBarItem.Show, fahrenheit: Bool, refreshInterval: Double)
 
     private enum CodingKeys: String, CodingKey {
         case type
@@ -493,6 +494,7 @@ enum ItemType: Decodable {
         case clipboard
         case shortcut
         case bluetooth
+        case temperature
     }
 
     init(from decoder: Decoder) throws {
@@ -719,6 +721,13 @@ enum ItemType: Decodable {
         case .bluetooth:
             self = .bluetooth(showLowest: try container.decodeIfPresent(Bool.self, forKey: .showLowest) ?? true,
                               refreshInterval: try ItemType.number(container, .refreshInterval) ?? 300)
+
+        case .temperature:
+            let show = try container.decodeIfPresent(String.self, forKey: .show).flatMap(TemperatureBarItem.Show.init) ?? .temperature
+            let units = try container.decodeIfPresent(String.self, forKey: .units)
+            let fahrenheit = units.map { $0.lowercased().hasPrefix("f") } ?? !Locale.current.usesMetricSystem
+            self = .temperature(show: show, fahrenheit: fahrenheit,
+                                refreshInterval: try ItemType.number(container, .refreshInterval) ?? 5)
         }
     }
 

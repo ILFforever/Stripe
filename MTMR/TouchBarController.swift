@@ -103,6 +103,8 @@ extension ItemType {
             return "com.ilfforever.stripe.shortcut."
         case .bluetooth:
             return "com.ilfforever.stripe.bluetooth."
+        case .temperature:
+            return "com.ilfforever.stripe.temperature."
         }
     }
 }
@@ -687,6 +689,9 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
         case let .bluetooth(showLowest, refreshInterval):
             barItem = BluetoothBarItem(identifier: identifier, showLowest: showLowest, refreshInterval: refreshInterval,
                                        closeSide: item.align == .left ? .left : .right)
+        case let .temperature(show, fahrenheit, refreshInterval):
+            barItem = TemperatureBarItem(identifier: identifier, show: show, fahrenheit: fahrenheit,
+                                         refreshInterval: refreshInterval, closeSide: item.align == .left ? .left : .right)
         case var .claude(options):
             // The panel's back chevron defaults to the item's side of the bar.
             if options.closeSide == nil { options.closeSide = item.align == .left ? .left : .right }
