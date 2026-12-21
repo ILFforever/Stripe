@@ -24,13 +24,23 @@ final class ChoiceBar: NSObject, NSTouchBarDelegate {
         var value: NSAttributedString
         /// A word after the caption in the accent color, marking the one in effect ("IN USE").
         var mark: String?
+        /// The mark's color; the accent (blue) when nil. A state reads in its own color ("NORMAL" green).
+        var markColor: NSColor?
+        /// A whole caption in place of `caption` and `mark`, for several colors ("LAST 10 MIN · CPU SSD").
+        var captionText: NSAttributedString?
+        /// Drawn beside the value: a meter, a graph. Give it a width and a height.
+        var accessory: NSView?
         /// Nil: a readout, not a button.
         var action: (() -> Void)?
 
-        init(caption: String, value: NSAttributedString, mark: String? = nil, action: (() -> Void)? = nil) {
+        init(caption: String, value: NSAttributedString, mark: String? = nil, markColor: NSColor? = nil,
+             captionText: NSAttributedString? = nil, accessory: NSView? = nil, action: (() -> Void)? = nil) {
             self.caption = caption
             self.value = value
             self.mark = mark
+            self.markColor = markColor
+            self.captionText = captionText
+            self.accessory = accessory
             self.action = action
         }
     }
@@ -40,13 +50,17 @@ final class ChoiceBar: NSObject, NSTouchBarDelegate {
 
     private let choices: [Choice]
     private let closeSide: Align
+    /// Readings on one plain strip, divided by lines, instead of tiles.
+    private let strip: Bool
     private let rowIdentifier = NSTouchBarItem.Identifier("com.ilfforever.stripe.choices." + UUID().uuidString)
     private var slab: NSView?
 
     /// `closeSide`: the end of the bar the back chevron sits at (the opening key's side).
-    init(choices: [Choice], closeSide: Align) {
+    /// `strip`: the choices as one plain line of readings ("CPU 52°  |  SSD 40°") rather than tiles.
+    init(choices: [Choice], closeSide: Align, strip: Bool = false) {
         self.choices = choices
         self.closeSide = closeSide
+        self.strip = strip
     }
 
     /// Closes whichever panel is showing, as a tap on the empty rest does (debug "back").
@@ -78,14 +92,19 @@ final class ChoiceBar: NSObject, NSTouchBarDelegate {
     func touchBar(_: NSTouchBar, makeItemForIdentifier identifier: NSTouchBarItem.Identifier) -> NSTouchBarItem? {
         guard identifier == rowIdentifier else { return nil }
         let tiles = choices.map { choice in
-            ChoiceTile(choice) { [weak self] in
+            ChoiceTile(choice, plain: strip) { [weak self] in
                 self?.close()
                 choice.action?()
             }
         }
-        let row = NSStackView(views: tiles)
+        var rowViews: [NSView] = []
+        for (index, tile) in tiles.enumerated() {
+            if strip, index > 0 { rowViews.append(PanelDivider()) }
+            rowViews.append(tile)
+        }
+        let row = NSStackView(views: rowViews)
         row.orientation = .horizontal
-        row.spacing = 6
+        row.spacing = strip ? 2 : 6
 
         // Scrolls when the tiles are wider than the bar (a long clipboard history).
         // The scroller follows the row's laid-out width through a constraint: the
@@ -196,13 +215,38 @@ final class ChoiceBar: NSObject, NSTouchBarDelegate {
 /// lighter while a finger is on it. Readouts don't respond to touches.
 private final class ChoiceTile: PanelPressView {
     private let tappable: Bool
+    private let plain: Bool
     private let onTap: () -> Void
 
-    init(_ choice: ChoiceBar.Choice, onTap: @escaping () -> Void) {
+    /// `plain`: no fill, the caption as a gray word beside the value (a strip's reading).
+    init(_ choice: ChoiceBar.Choice, plain: Bool = false, onTap: @escaping () -> Void) {
         tappable = choice.action != nil
+        self.plain = plain
         self.onTap = onTap
         super.init(frame: .zero)
         let chrome = Theme.current.chrome
+        if plain {
+            let label = NSTextField(labelWithAttributedString: NSAttributedString(string: choice.caption, attributes: [
+                .font: NSFont.systemFont(ofSize: 12), .foregroundColor: chrome.secondaryText,
+            ]))
+            let value = PanelTile.value()
+            value.attributedStringValue = choice.value
+            let stack = NSStackView(views: [label, value])
+            stack.orientation = .horizontal
+            stack.alignment = .firstBaseline
+            stack.spacing = 5
+            stack.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(stack)
+            NSLayoutConstraint.activate([
+                heightAnchor.constraint(equalToConstant: ItemStyle.barHeight),
+                stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: PanelTile.padding),
+                stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -PanelTile.padding),
+                stack.centerYAnchor.constraint(equalTo: centerYAnchor),
+            ])
+            setContentHuggingPriority(.required, for: .horizontal)
+            setContentCompressionResistancePriority(.required, for: .horizontal)
+            return
+        }
 
         let caption = PanelTile.caption()
         let captionText = NSMutableAttributedString(string: choice.caption.uppercased(), attributes: [
@@ -210,14 +254,23 @@ private final class ChoiceTile: PanelPressView {
         ])
         if let mark = choice.mark {
             captionText.append(NSAttributedString(string: (choice.caption.isEmpty ? "" : " · ") + mark.uppercased(), attributes: [
-                .font: caption.font!, .foregroundColor: Theme.current.choices.current,
+                .font: caption.font!, .foregroundColor: choice.markColor ?? Theme.current.choices.current,
             ]))
         }
-        caption.attributedStringValue = captionText
+        caption.attributedStringValue = choice.captionText ?? captionText
         let value = PanelTile.value()
         value.attributedStringValue = choice.value
 
-        let stack = NSStackView(views: [caption, value])
+        // An accessory (a meter, a graph) sits beside the value: a 30 pt tile has no room under it.
+        var valueLine: NSView = value
+        if let accessory = choice.accessory {
+            let line = NSStackView(views: [value, accessory])
+            line.orientation = .horizontal
+            line.alignment = .centerY
+            line.spacing = 8
+            valueLine = line
+        }
+        let stack = NSStackView(views: [caption, valueLine])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 1
@@ -242,6 +295,7 @@ private final class ChoiceTile: PanelPressView {
 
     override func draw(_: NSRect) {
         let chrome = Theme.current.chrome
+        if plain, !pressed { return }
         (pressed ? NSColor(white: 1, alpha: 0.22) : chrome.tileFill).setFill()
         NSBezierPath(roundedRect: bounds, xRadius: chrome.tileRadius, yRadius: chrome.tileRadius).fill()
     }
@@ -249,4 +303,31 @@ private final class ChoiceTile: PanelPressView {
     override func pressBegan(at _: NSPoint) -> Bool { tappable }
 
     override func released(at _: NSPoint) { onTap() }
+}
+
+/// A thin level meter for a panel tile: a track and a fill in `color`.
+final class PanelMeter: NSView {
+    var fraction: CGFloat { didSet { needsDisplay = true } }
+    var color: NSColor { didSet { needsDisplay = true } }
+
+    init(fraction: CGFloat, color: NSColor) {
+        self.fraction = fraction
+        self.color = color
+        super.init(frame: .zero)
+        heightAnchor.constraint(equalToConstant: Theme.current.chrome.trackHeight).isActive = true
+    }
+
+    required init?(coder _: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func draw(_: NSRect) {
+        let radius = bounds.height / 2
+        Theme.current.chrome.track.setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
+        guard fraction > 0 else { return }
+        color.setFill()
+        let filled = NSRect(x: 0, y: 0, width: max(bounds.height, bounds.width * min(fraction, 1)), height: bounds.height)
+        NSBezierPath(roundedRect: filled, xRadius: radius, yRadius: radius).fill()
+    }
 }

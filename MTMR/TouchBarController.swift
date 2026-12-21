@@ -694,8 +694,8 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
         case let .bluetooth(showLowest, refreshInterval):
             barItem = BluetoothBarItem(identifier: identifier, showLowest: showLowest, refreshInterval: refreshInterval,
                                        closeSide: item.align == .left ? .left : .right)
-        case let .temperature(show, fahrenheit, refreshInterval):
-            barItem = TemperatureBarItem(identifier: identifier, show: show, fahrenheit: fahrenheit,
+        case let .temperature(show, design, fahrenheit, refreshInterval):
+            barItem = TemperatureBarItem(identifier: identifier, show: show, design: design, fahrenheit: fahrenheit,
                                          refreshInterval: refreshInterval, closeSide: item.align == .left ? .left : .right)
         case var .claude(options):
             // The panel's back chevron defaults to the item's side of the bar.
