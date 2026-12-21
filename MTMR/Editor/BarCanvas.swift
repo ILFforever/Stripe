@@ -946,6 +946,7 @@ struct ItemActionsTab: View {
             withAnimation(.easeOut(duration: 0.1)) { hovering.wrappedValue = inside }
         }
         .help(help)
+        .accessibilityLabel(help)
     }
 }
 

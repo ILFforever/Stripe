@@ -379,6 +379,7 @@ struct ItemInspector: View {
         .menuIndicator(.hidden)
         .fixedSize()
         .help("Save to My Items, duplicate or remove")
+        .accessibilityLabel("Item actions")
     }
 
     /// The item's name, after the containers it's inside ("Folder / Hold to sleep");
@@ -842,6 +843,7 @@ struct ActionsEditor: View {
             Button(action: { removeAction(index) }) { Image(systemName: "trash") }
                 .buttonStyle(.borderless)
                 .help("Remove action")
+                .accessibilityLabel("Remove action")
         }
     }
 
@@ -1243,6 +1245,7 @@ struct AppRuleRow: View {
                 .menuStyle(.borderlessButton)
                 .fixedSize()
                 .help("Add a running app")
+                .accessibilityLabel("Add a running app")
             }
         }
     }
@@ -1619,10 +1622,13 @@ private struct ChildRow: View {
             .help("Edit this item")
             Button(action: { move(-1) }) { Image(systemName: "arrow.up") }
                 .buttonStyle(.borderless).disabled(!canMoveUp).help("Move up")
+                .accessibilityLabel("Move \(child.displayName) up")
             Button(action: { move(1) }) { Image(systemName: "arrow.down") }
                 .buttonStyle(.borderless).disabled(!canMoveDown).help("Move down")
+                .accessibilityLabel("Move \(child.displayName) down")
             Button(action: remove) { Image(systemName: "trash") }
                 .buttonStyle(.borderless).help("Remove")
+                .accessibilityLabel("Remove \(child.displayName)")
         }
         .padding(.vertical, 7)
     }
@@ -1756,6 +1762,7 @@ struct HapticsEditor: View {
                 .pickerStyle(.segmented).labelsHidden().fixedSize()
                 Button(action: { play(toggle: on) }) { Image(systemName: "hand.tap") }
                     .help("Feel it on the trackpad")
+                    .accessibilityLabel("Feel it on the trackpad")
             }
         }
     }

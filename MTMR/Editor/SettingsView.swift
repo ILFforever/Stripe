@@ -198,6 +198,7 @@ struct SettingsView: View {
             .menuIndicator(.hidden)
             .fixedSize()
             .help("More")
+            .accessibilityLabel("More")
         }
         .buttonStyle(.borderless)
         .padding(.leading, 78) // clear of the window buttons
