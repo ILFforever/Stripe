@@ -59,14 +59,23 @@ final class ChoiceBar: NSObject, NSTouchBarDelegate {
         row.orientation = .horizontal
         row.spacing = theme.choices.spacing
         // Scrolls when the choices are wider than the bar (a long clipboard history).
-        row.frame = NSRect(origin: .zero, size: NSSize(width: row.fittingSize.width, height: 30))
-        let scroller = NSScrollView(frame: row.frame)
+        // The scroller follows the row's laid-out width through a constraint: the
+        // keys only reach their real width once on the bar, so a width measured
+        // here comes up short and cut the last choice off under the ✕.
+        let scroller = NSScrollView(frame: NSRect(x: 0, y: 0, width: row.fittingSize.width, height: 30))
         scroller.documentView = row
         scroller.drawsBackground = false
         scroller.contentView.drawsBackground = false
         scroller.hasHorizontalScroller = false
-        scroller.heightAnchor.constraint(equalToConstant: 30).isActive = true
-        let natural = scroller.widthAnchor.constraint(equalToConstant: row.fittingSize.width)
+        row.translatesAutoresizingMaskIntoConstraints = false
+        let clip = scroller.contentView
+        NSLayoutConstraint.activate([
+            row.leadingAnchor.constraint(equalTo: clip.leadingAnchor),
+            row.topAnchor.constraint(equalTo: clip.topAnchor),
+            row.heightAnchor.constraint(equalToConstant: 30),
+            scroller.heightAnchor.constraint(equalToConstant: 30),
+        ])
+        let natural = scroller.widthAnchor.constraint(equalTo: row.widthAnchor)
         natural.priority = .defaultHigh
         natural.isActive = true
         let views: [NSView] = [scroller]
