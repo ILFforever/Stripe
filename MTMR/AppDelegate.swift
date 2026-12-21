@@ -23,6 +23,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         if let button = statusItem.button {
             button.image = #imageLiteral(resourceName: "StatusImage")
+            button.target = self
+            button.action = #selector(statusItemClicked(_:))
+            button.sendAction(on: [.leftMouseDown, .rightMouseDown])
         }
         createMenu()
 
@@ -110,7 +113,27 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func createMenu() {
         let menu = NSMenu()
         menu.delegate = self
-        statusItem.menu = menu
+        statusMenu = menu
+    }
+
+    private var statusMenu = NSMenu()
+
+    /// Opens the menu ourselves instead of through statusItem.menu. On macOS 26
+    /// Control Center draws the menu bar icons, and the frame AppKit keeps for
+    /// our item can go stale (seen after the displays changed since launch:
+    /// the item drawn at x 1403, its window still at 1876), so AppKit's menu
+    /// opened far off to the right. When the click isn't over the item's own
+    /// window, the menu opens under the pointer instead.
+    @objc func statusItemClicked(_ sender: NSStatusBarButton) {
+        let mouse = NSEvent.mouseLocation
+        let itemFrame = sender.window?.frame ?? .zero
+        sender.highlight(true)
+        defer { sender.highlight(false) }
+        let onItem = itemFrame.insetBy(dx: -2, dy: -2).contains(mouse)
+        let screen = NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main
+        let top = screen?.visibleFrame.maxY ?? mouse.y
+        let left = onItem ? itemFrame.minX : mouse.x - itemFrame.width / 2
+        statusMenu.popUp(positioning: nil, at: NSPoint(x: left, y: top - 4), in: nil)
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
