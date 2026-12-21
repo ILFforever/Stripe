@@ -700,7 +700,7 @@ struct ItemTypeInfo {
 enum ItemCatalog {
     /// What the Screenshot key's tap or hold does.
     static let screenshotModes: [(value: String, label: String)] =
-        [("toolbar", "Toolbar"), ("area", "Area"), ("window", "Window"), ("screen", "Screen")]
+        [("toolbar", "Toolbar"), ("choose", "Choose"), ("area", "Area"), ("window", "Window"), ("screen", "Screen")]
 
     static let categories = ["Buttons", "Keys", "Media", "Status", "System", "Sliders", "Containers", "Other"]
 
@@ -849,7 +849,8 @@ enum ItemCatalog {
                                         help: "Off: only copies it")]),
         ItemTypeInfo(type: "screenshot", name: "Screenshot", symbol: "camera.viewfinder", category: "System", defaults: [:],
                      fields: [FieldSpec(path: "tap", label: "Tap", kind: .segments(ItemCatalog.screenshotModes, fallback: "toolbar"),
-                                        help: "Toolbar opens macOS's Screenshot controls", section: "Capture"),
+                                        help: "Toolbar opens macOS's Screenshot controls; Choose lists area, window and screen on the bar",
+                                        section: "Capture"),
                               FieldSpec(path: "hold", label: "Hold", kind: .segments(ItemCatalog.screenshotModes, fallback: "area"),
                                         section: "Capture"),
                               FieldSpec(path: "saveTo", label: "Save to",
@@ -862,6 +863,10 @@ enum ItemCatalog {
                               FieldSpec(path: "nativeBar", label: "Hide the bar while taking a screenshot",
                                         kind: .toggle(default: true),
                                         help: "So macOS's own screenshot controls show on the Touch Bar", section: "Touch Bar")]),
+        // The Screenshot key that opens its choices across the bar.
+        ItemTypeInfo(type: templatePrefix + "screenshotChoices", name: "Screenshot Choices", symbol: "camera.on.rectangle",
+                     category: "System", defaults: [:], fields: [],
+                     template: ["type": .string("screenshot"), "tap": .string("choose")]),
         simple("sleep", "Sleep", "powersleep", "System"),
         simple("displaySleep", "Display Sleep", "display", "System"),
         ItemTypeInfo(type: "dock", name: "Dock", symbol: "dock.rectangle", category: "System", defaults: [:],

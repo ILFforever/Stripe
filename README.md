@@ -202,6 +202,8 @@ Press and hold the battery item to open its page across the bar (`"holdOpens": "
 - volumeDown
 - volumeUp
 - mute
+- windowSnap (`"to"`: left, right, full or nextDisplay)
+- screenshot (`"tap": "choose"` lists area, window and screen on the bar)
 
 > Native Plugins
 
@@ -220,6 +222,12 @@ Press and hold the battery item to open its page across the bar (`"holdOpens": "
 - pomodoro
 - network
 - upnext (Calendar events)
+- caffeinate (keeps the Mac awake, lit while on)
+- timer (countdown with preset lengths, and a stopwatch)
+- audioOutput (shows and switches the sound output device)
+- disk (free disk space)
+- clipboard (recent copies; tap one to paste it)
+- shortcut (runs a named Apple Shortcut)
 
 > Media Keys
 

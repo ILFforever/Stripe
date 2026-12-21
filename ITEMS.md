@@ -181,6 +181,8 @@ Each type's own keys (e.g. `refreshInterval`, `formatTemplate`, `showPercentage`
 
 **Shortcuts.** `shortcut` runs the Apple Shortcut named in `"name"` (as `shortcuts run` does), lit while it runs. The key shows the shortcut's name unless it has a `"title"` (or an icon and an empty title). If the shortcut can't be found or fails, it beeps and shows a warning sign for a moment.
 
+**Screenshot.** `screenshot`'s tap opens macOS's Screenshot toolbar and its hold captures an area, unless `"tap"` and `"hold"` say otherwise: `"toolbar"`, `"area"`, `"window"`, `"screen"`, or `"choose"`, which opens Area, Window, Screen and Options (the toolbar) across the bar to pick from, like a popover. `"saveTo"` (`"clipboard"`, `"file"` or `"preview"`), `"delay"` (seconds) and `"sound"` apply to area, window and screen captures. With `"nativeBar"` (on by default) Stripe steps aside while a screenshot is being taken, so macOS's own screenshot controls show on the Touch Bar. The library's Screenshot Choices is a Screenshot key set to choose.
+
 ## Precedence
 1. **The preset beats defaults.** Anything set on an item wins over the built-in look (and, once themes land, over the theme).
 2. **On state beats normal**, only while on, and only for the attributes that are set.
