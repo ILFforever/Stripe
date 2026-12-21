@@ -7,7 +7,6 @@
 //
 
 import Foundation
-import Foundation
 
 class SwipeItem: NSCustomTouchBarItem {
     private var scriptApple: NSAppleScript?

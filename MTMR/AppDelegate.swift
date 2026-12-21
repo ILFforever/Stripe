@@ -10,7 +10,6 @@ import Cocoa
 
 class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength) // the STR mark is wider than square
-    var isBlockedApp: Bool = false
 
     private var fileSystemSource: DispatchSourceFileSystemObject?
 
@@ -29,10 +28,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         reloadOnDefaultConfigChanged()
         DebugHooks.installIfRequested()
-
-        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(updateIsBlockedApp), name: NSWorkspace.didLaunchApplicationNotification, object: nil)
-        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(updateIsBlockedApp), name: NSWorkspace.didTerminateApplicationNotification, object: nil)
-        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(updateIsBlockedApp), name: NSWorkspace.didActivateApplicationNotification, object: nil)
     }
 
     func applicationWillTerminate(_: Notification) {}
@@ -41,15 +36,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationShouldHandleReopen(_: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         if !flag { SettingsWindowController.shared.show() }
         return true
-    }
-
-    @objc func updateIsBlockedApp() {
-        if let frontmostAppId = TouchBarController.shared.frontmostApplicationIdentifier {
-            isBlockedApp = AppSettings.blacklistedAppIds.firstIndex(of: frontmostAppId) != nil
-        } else {
-            isBlockedApp = false
-        }
-        createMenu()
     }
 
     @objc func requestAccessibility(_: Any?) {
@@ -83,7 +69,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             
             AppSettings.blacklistedAppIds = TouchBarController.shared.blacklistAppIdentifiers
             TouchBarController.shared.updateActiveApp()
-            updateIsBlockedApp()
         }
     }
 
@@ -147,7 +132,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
            let name = app.localizedName {
             menu.addItem(.separator())
             let hide = NSMenuItem(title: "Hide \(Brand.name) for \u{201C}\(name)\u{201D}", action: #selector(toggleBlackListedApp(_:)), keyEquivalent: "")
-            // Read the list itself; isBlockedApp is only refreshed on app switches.
             hide.state = TouchBarController.shared.blacklistAppIdentifiers.contains(app.bundleIdentifier ?? "") ? .on : .off
             menu.addItem(hide)
         }
