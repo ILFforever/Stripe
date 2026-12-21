@@ -581,6 +581,7 @@ struct ItemTypeInfo {
         case "pomodoro": return ("timer", nil)
         case "timer": return ("timer", "Built in, a ring and time left while running")
         case "audioOutput": return ("hifispeaker", "Built in, follows the output device")
+        case "disk": return ("internaldrive", nil)
         case "claude": return (ItemGlyph.claude, "Built in, Claude's mascot, animated")
         case "dnd": return ("moon", "Built in, filled while on")
         case "caffeinate": return ("cup.and.saucer", "Built in, filled while on")
@@ -661,6 +662,7 @@ struct ItemTypeInfo {
         case "delete": return "“del” as text"
         case "brightnessDown", "brightnessUp", "illuminationDown", "illuminationUp":
             return "MTMR's icon, on its own key"
+        case "disk": return "Text on a key, like “212 GB free”"
         case "staticButton": return "A standard key with regular-weight text"
         case "appleScriptTitledButton": return "Standard key, regular text, ⏳ until first value"
         case "shellScriptTitledButton", "cpu", "currency", "weather", "yandexWeather",
@@ -760,6 +762,12 @@ enum ItemCatalog {
         ItemTypeInfo(type: "gpu", name: "GPU", symbol: "cube", category: "Status", defaults: [:],
                      fields: [FieldSpec(path: "refreshInterval", label: "Refresh every (s)", kind: .number(placeholder: "2"))]),
         ItemTypeInfo(type: "performance", name: "CPU + GPU", symbol: "cpu", category: "Status", defaults: [:], fields: []),
+        ItemTypeInfo(type: "disk", name: "Disk Space", symbol: "internaldrive", category: "Status", defaults: [:],
+                     fields: [FieldSpec(path: "show", label: "Show",
+                                        kind: .segments([("free", "Free"), ("used", "Used")], fallback: "free")),
+                              FieldSpec(path: "path", label: "Disk", kind: .text(placeholder: "/"),
+                                        help: "Any folder on it; the startup disk when empty"),
+                              FieldSpec(path: "refreshInterval", label: "Refresh every (s)", kind: .number(placeholder: "60"))]),
         ItemTypeInfo(type: "network", name: "Network Speed", symbol: "arrow.up.arrow.down", category: "Status", defaults: ["flip": .bool(true)],
                      fields: [FieldSpec(path: "flip", label: "Upload on top", kind: .toggle(default: false)),
                               FieldSpec(path: "units", label: "Units", kind: .choice(["dynamic", "B/s", "KB/s", "MB/s", "GB/s"]))]),

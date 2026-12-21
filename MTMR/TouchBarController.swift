@@ -95,6 +95,8 @@ extension ItemType {
             return "com.ilfforever.stripe.timer."
         case .audioOutput:
             return "com.ilfforever.stripe.audioOutput."
+        case .disk:
+            return "com.ilfforever.stripe.disk."
         }
     }
 }
@@ -666,6 +668,8 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
         case let .audioOutput(tap, showName):
             barItem = AudioOutputBarItem(identifier: identifier, tap: tap, showName: showName,
                                          closeSide: item.align == .left ? .left : .right)
+        case let .disk(path, show, refreshInterval):
+            barItem = DiskBarItem(identifier: identifier, path: path, show: show, refreshInterval: refreshInterval)
         case var .claude(options):
             // The panel's back chevron defaults to the item's side of the bar.
             if options.closeSide == nil { options.closeSide = item.align == .left ? .left : .right }
