@@ -2,7 +2,7 @@ import Cocoa
 
 class TimeTouchBarItem: CustomButtonTouchBarItem, TearDownable {
     private let dateFormatter = DateFormatter()
-    private var timer: Timer!
+    private var timer: RepeatingTimer?
 
     init(identifier: NSTouchBarItem.Identifier, formatTemplate: String, timeZone: String? = nil, locale: String? = nil) {
         dateFormatter.dateFormat = formatTemplate
@@ -13,7 +13,12 @@ class TimeTouchBarItem: CustomButtonTouchBarItem, TearDownable {
             dateFormatter.timeZone = TimeZone(abbreviation: abbr)
         }
         super.init(identifier: identifier, title: " ")
-        timer = Timer.scheduledTimer(timeInterval: 1, target: self, selector: #selector(updateTime), userInfo: nil, repeats: true)
+        // On the second when the format shows seconds, else on the minute: a clock
+        // without seconds used to wake the app (and redraw nothing) 60 times a minute.
+        let interval: TimeInterval = TimeTouchBarItem.showsSeconds(formatTemplate) ? 1 : 60
+        timer = RepeatingTimer(interval: interval, tolerance: interval == 1 ? 0.1 : 0.5, aligned: true) { [weak self] in
+            self?.updateTime()
+        }
         isBordered = false
         updateTime()
     }
@@ -54,5 +59,19 @@ class TimeTouchBarItem: CustomButtonTouchBarItem, TearDownable {
 
     func tearDown() {
         timer?.invalidate()
+        timer = nil
+    }
+
+    /// Whether a date format shows seconds (or finer), outside 'quoted' text.
+    static func showsSeconds(_ format: String) -> Bool {
+        var quoted = false
+        for character in format {
+            if character == "'" {
+                quoted.toggle()
+            } else if !quoted, "sSA".contains(character) {
+                return true
+            }
+        }
+        return false
     }
 }

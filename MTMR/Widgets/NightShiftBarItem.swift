@@ -10,7 +10,9 @@ import Foundation
 
 class NightShiftBarItem: CustomButtonTouchBarItem, TearDownable {
     private let nsclient = CBBlueLightClient()
-    private var timer: Timer!
+    private var timer: RepeatingTimer?
+    /// The state last shown, so a check that finds nothing new redraws nothing.
+    private var shownState: Bool?
 
     private var blueLightStatus: Status {
         var status: Status = Status()
@@ -33,7 +35,7 @@ class NightShiftBarItem: CustomButtonTouchBarItem, TearDownable {
         
         actions.append(ItemAction(trigger: .singleTap) { [weak self] in self?.nightShiftAction() })
 
-        timer = Timer.scheduledTimer(timeInterval: 1, target: self, selector: #selector(refresh), userInfo: nil, repeats: true)
+        timer = RepeatingTimer(interval: 1, tolerance: 0.25) { [weak self] in self?.refresh() }
 
         refresh()
     }
@@ -48,15 +50,21 @@ class NightShiftBarItem: CustomButtonTouchBarItem, TearDownable {
     }
 
     @objc func refresh() {
+        // One status query per check (it made three), and no new icon, which
+        // redraws the key, unless the state changed.
+        let on = isNightShiftEnabled
+        guard on != shownState else { return }
+        shownState = on
         if theme.stripeWidgets {
-            if style.symbol == nil { image = stripeSymbol(isNightShiftEnabled ? "sun.haze.fill" : "sun.haze") }
+            if style.symbol == nil { image = stripeSymbol(on ? "sun.haze.fill" : "sun.haze") }
         } else {
-            image = isNightShiftEnabled ? #imageLiteral(resourceName: "nightShiftOn") : #imageLiteral(resourceName: "nightShiftOff")
+            image = on ? #imageLiteral(resourceName: "nightShiftOn") : #imageLiteral(resourceName: "nightShiftOff")
         }
-        setBuiltInActive(isNightShiftEnabled)
+        setBuiltInActive(on)
     }
 
     func tearDown() {
         timer?.invalidate()
+        timer = nil
     }
 }

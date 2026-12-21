@@ -5,7 +5,7 @@ import CoreAudio
 
 class BrightnessViewController: NSCustomTouchBarItem, SlidableItem, TearDownable, HasSliderDetents {
     let detents = SliderDetents()
-    private var timer: Timer?
+    private var timer: RepeatingTimer?
 
     private(set) var sliderItem: CustomSlider!
 
@@ -34,9 +34,8 @@ class BrightnessViewController: NSCustomTouchBarItem, SlidableItem, TearDownable
 
         view = image == nil && Theme.current.sliderPanels ? sliderItem.withEndIcons(min: "sun.min.fill", max: "sun.max.fill") : sliderItem
 
-        let timer = Timer.scheduledTimer(timeInterval: refreshInterval, target: self, selector: #selector(BrightnessViewController.updateBrightnessSlider), userInfo: nil, repeats: true)
-        RunLoop.current.add(timer, forMode: RunLoop.Mode.common)
-        self.timer = timer
+        // Weakly: a target-action timer kept the item alive until tearDown.
+        timer = RepeatingTimer(interval: refreshInterval, common: true) { [weak self] in self?.updateBrightnessSlider() }
     }
 
     required init?(coder _: NSCoder) {
@@ -45,6 +44,7 @@ class BrightnessViewController: NSCustomTouchBarItem, SlidableItem, TearDownable
 
     func tearDown() {
         timer?.invalidate()
+        timer = nil
     }
 
     deinit {
@@ -52,9 +52,10 @@ class BrightnessViewController: NSCustomTouchBarItem, SlidableItem, TearDownable
     }
 
     @objc func updateBrightnessSlider() {
-        DispatchQueue.main.async {
-            self.sliderItem.floatValue = BrightnessViewController.getBrightness() * 100
-        }
+        // Redraw only when the level moved (every half second, it mostly hasn't).
+        let level = BrightnessViewController.getBrightness() * 100
+        guard sliderItem.floatValue != level else { return }
+        sliderItem.floatValue = level
     }
 
     /// 0...1, used by press-and-hold sliding on a collapsed popover.

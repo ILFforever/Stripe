@@ -9,10 +9,13 @@
 import AppKit
 
 class DnDBarItem: CustomButtonTouchBarItem, TearDownable {
-    private var timer: Timer!
+    private var timer: RepeatingTimer?
+    /// The state last shown, so a check that finds nothing new redraws nothing.
+    private var shownState: Bool?
 
     func tearDown() {
         timer?.invalidate()
+        timer = nil
     }
 
     init(identifier: NSTouchBarItem.Identifier) {
@@ -22,7 +25,7 @@ class DnDBarItem: CustomButtonTouchBarItem, TearDownable {
 
         actions.append(ItemAction(trigger: .singleTap) { [weak self] in self?.DnDToggle() })
 
-        timer = Timer.scheduledTimer(timeInterval: 1, target: self, selector: #selector(refresh), userInfo: nil, repeats: true)
+        timer = RepeatingTimer(interval: 1, tolerance: 0.25) { [weak self] in self?.refresh() }
 
         refresh()
     }
@@ -36,13 +39,17 @@ class DnDBarItem: CustomButtonTouchBarItem, TearDownable {
     }
 
     @objc func refresh() {
+        // One read of the Focus file per check (it was read twice), and no new
+        // icon, which redraws the key, unless the state changed.
         let on = DoNotDisturb.isEnabled
+        guard on != shownState else { return }
+        shownState = on
         if theme.stripeWidgets {
             if style.symbol == nil { image = stripeSymbol(on ? "moon.fill" : "moon") }
         } else {
             image = on ? #imageLiteral(resourceName: "dnd-on") : #imageLiteral(resourceName: "dnd-off")
         }
-        setBuiltInActive(DoNotDisturb.isEnabled)
+        setBuiltInActive(on)
     }
 }
 

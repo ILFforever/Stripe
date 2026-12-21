@@ -4,10 +4,17 @@ class DarkModeBarItem: CustomButtonTouchBarItem, Widget, TearDownable {
     static var name: String = "darkmode"
     static var identifier: String = "com.toxblh.mtmr.darkmode"
 
-    private var timer: Timer!
+    private var timer: RepeatingTimer?
+    /// The state last shown, so a check that finds nothing new redraws nothing.
+    private var shownState: Bool?
+
+    private var themeObserver: NSObjectProtocol?
 
     func tearDown() {
         timer?.invalidate()
+        timer = nil
+        themeObserver.map(DistributedNotificationCenter.default().removeObserver)
+        themeObserver = nil
     }
 
     init(identifier: NSTouchBarItem.Identifier) {
@@ -17,7 +24,12 @@ class DarkModeBarItem: CustomButtonTouchBarItem, Widget, TearDownable {
 
         actions.append(ItemAction(trigger: .singleTap) { [weak self] in self?.DarkModeToggle() })
 
-        timer = Timer.scheduledTimer(timeInterval: 3, target: self, selector: #selector(refresh), userInfo: nil, repeats: true)
+        // macOS announces appearance changes; the slow check is only a fallback.
+        themeObserver = DistributedNotificationCenter.default().addObserver(
+            forName: Notification.Name("AppleInterfaceThemeChangedNotification"), object: nil, queue: .main) { [weak self] _ in
+            self?.refresh()
+        }
+        timer = RepeatingTimer(interval: 30, tolerance: 5) { [weak self] in self?.refresh() }
 
         refresh()
     }
@@ -27,17 +39,26 @@ class DarkModeBarItem: CustomButtonTouchBarItem, Widget, TearDownable {
     }
 
     func DarkModeToggle() {
-        DarkMode.isEnabled = !DarkMode.isEnabled
-        refresh()
+        // Through System Events, which can take a second: off the main thread, so
+        // the bar doesn't freeze meanwhile.
+        let enable = !DarkMode.isEnabled
+        DispatchQueue.appleScriptQueue.async { [weak self] in
+            DarkMode.isEnabled = enable
+            DispatchQueue.main.async { self?.refresh() }
+        }
     }
 
     @objc func refresh() {
+        // No new icon, which redraws the key, unless the state changed.
+        let on = DarkMode.isEnabled
+        guard on != shownState else { return }
+        shownState = on
         if theme.stripeWidgets {
             if style.symbol == nil { image = stripeSymbol("circle.lefthalf.filled") }
         } else {
-            image = DarkMode.isEnabled ? #imageLiteral(resourceName: "dark-mode-on") : #imageLiteral(resourceName: "dark-mode-off")
+            image = on ? #imageLiteral(resourceName: "dark-mode-on") : #imageLiteral(resourceName: "dark-mode-off")
         }
-        setBuiltInActive(DarkMode.isEnabled)
+        setBuiltInActive(on)
     }
 }
 
