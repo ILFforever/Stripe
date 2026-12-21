@@ -106,6 +106,10 @@ enum DebugHooks {
             default: background = .none
             }
             TouchBarController.shared.basicView?.background?.background = background
+        case let command where command.hasPrefix("timer "):
+            // "timer 300" starts a 300-second countdown; "timer stopwatch" the stopwatch.
+            let argument = String(command.dropFirst(6))
+            if argument == "stopwatch" { TimerClock.shared.startStopwatch() } else if let seconds = Double(argument) { TimerClock.shared.start(seconds: seconds) }
         case "back":
             // Closes the open panel the way its back chevron does.
             PerformancePanel.shared.close()

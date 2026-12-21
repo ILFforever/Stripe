@@ -30,11 +30,15 @@ final class ChoiceBar: NSObject, NSTouchBarDelegate {
         var captionText: NSAttributedString?
         /// Drawn beside the value: a meter, a graph. Give it a width and a height.
         var accessory: NSView?
+        /// Read again each second while the panel shows (a running timer's time left).
+        var live: (() -> NSAttributedString)?
         /// Nil: a readout, not a button.
         var action: (() -> Void)?
 
         init(caption: String, value: NSAttributedString, mark: String? = nil, markColor: NSColor? = nil,
-             captionText: NSAttributedString? = nil, accessory: NSView? = nil, action: (() -> Void)? = nil) {
+             captionText: NSAttributedString? = nil, accessory: NSView? = nil, live: (() -> NSAttributedString)? = nil,
+             action: (() -> Void)? = nil) {
+            self.live = live
             self.caption = caption
             self.value = value
             self.mark = mark
@@ -54,6 +58,8 @@ final class ChoiceBar: NSObject, NSTouchBarDelegate {
     private let strip: Bool
     private let rowIdentifier = NSTouchBarItem.Identifier("com.ilfforever.stripe.choices." + UUID().uuidString)
     private var slab: NSView?
+    /// Updates the live values each second while the panel shows.
+    private var ticker: RepeatingTimer?
 
     /// `closeSide`: the end of the bar the back chevron sits at (the opening key's side).
     /// `strip`: the choices as one plain line of readings ("CPU 52°  |  SSD 40°") rather than tiles.
@@ -75,6 +81,8 @@ final class ChoiceBar: NSObject, NSTouchBarDelegate {
     func close() {
         guard ChoiceBar.shown === self else { return }
         ChoiceBar.shown = nil
+        ticker?.invalidate()
+        ticker = nil
         // Holds the panel strongly until it has faded: `shown` was its only other
         // owner, so with a weak capture it was gone by the end of the fade and
         // the bar stayed blank.
@@ -95,6 +103,13 @@ final class ChoiceBar: NSObject, NSTouchBarDelegate {
             ChoiceTile(choice, plain: strip) { [weak self] in
                 self?.close()
                 choice.action?()
+            }
+        }
+        let liveTiles = zip(choices, tiles).compactMap { choice, tile in choice.live.map { (tile, $0) } }
+        if !liveTiles.isEmpty {
+            ticker = RepeatingTimer(interval: 1, tolerance: 0.05, common: true) { [weak self] in
+                guard self.map({ ChoiceBar.shown === $0 }) == true else { return }
+                for (tile, value) in liveTiles { tile.setValue(value()) }
             }
         }
         var rowViews: [NSView] = []
@@ -173,6 +188,24 @@ final class ChoiceBar: NSObject, NSTouchBarDelegate {
         return result
     }
 
+    /// An SF Symbol and a word as a tile's value ("⏸ Pause"), in `color`.
+    static func control(_ symbol: String, _ word: String, color: NSColor = .white) -> NSAttributedString {
+        let result = NSMutableAttributedString()
+        if let glyph = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 12, weight: .semibold)
+                .applying(NSImage.SymbolConfiguration(paletteColors: [color]))) {
+            let attachment = NSTextAttachment()
+            attachment.image = glyph
+            attachment.bounds = NSRect(x: 0, y: -1.5, width: glyph.size.width, height: glyph.size.height)
+            result.append(NSAttributedString(attachment: attachment))
+            result.append(NSAttributedString(string: " "))
+        }
+        result.append(NSAttributedString(string: word, attributes: [
+            .font: NSFont.systemFont(ofSize: 13, weight: .medium), .foregroundColor: color,
+        ]))
+        return result
+    }
+
     /// Words as a tile's value, on one line, cut short with "…" past `maxWidth`;
     /// `dim` for a note rather than a value ("Nothing copied yet").
     static func text(_ text: String, maxWidth: CGFloat = Theme.current.choices.maxTextWidth, dim: Bool = false) -> NSAttributedString {
@@ -214,6 +247,7 @@ final class ChoiceBar: NSObject, NSTouchBarDelegate {
 /// One tile of a ChoiceBar: a caption over a value on the panels' rounded fill,
 /// lighter while a finger is on it. Readouts don't respond to touches.
 private final class ChoiceTile: PanelPressView {
+    private var valueLabel: NSTextField?
     private let tappable: Bool
     private let plain: Bool
     private let onTap: () -> Void
@@ -231,6 +265,8 @@ private final class ChoiceTile: PanelPressView {
             ]))
             let value = PanelTile.value()
             value.attributedStringValue = choice.value
+            valueLabel = value
+            label.isHidden = choice.caption.isEmpty
             let stack = NSStackView(views: [label, value])
             stack.orientation = .horizontal
             stack.alignment = .firstBaseline
@@ -258,8 +294,11 @@ private final class ChoiceTile: PanelPressView {
             ]))
         }
         caption.attributedStringValue = choice.captionText ?? captionText
+        // No caption: the value alone, centered (a control: "Pause").
+        caption.isHidden = choice.captionText == nil && choice.caption.isEmpty && choice.mark == nil
         let value = PanelTile.value()
         value.attributedStringValue = choice.value
+        valueLabel = value
 
         // An accessory (a meter, a graph) sits beside the value: a 30 pt tile has no room under it.
         var valueLine: NSView = value
@@ -298,6 +337,10 @@ private final class ChoiceTile: PanelPressView {
         if plain, !pressed { return }
         (pressed ? NSColor(white: 1, alpha: 0.22) : chrome.tileFill).setFill()
         NSBezierPath(roundedRect: bounds, xRadius: chrome.tileRadius, yRadius: chrome.tileRadius).fill()
+    }
+
+    func setValue(_ value: NSAttributedString) {
+        valueLabel?.attributedStringValue = value
     }
 
     override func pressBegan(at _: NSPoint) -> Bool { tappable }

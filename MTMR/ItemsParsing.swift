@@ -392,7 +392,7 @@ enum ItemType: Decodable {
     case upnext(from: Double, to: Double, maxToShow: Int, autoResize: Bool)
     case claude(options: ClaudeOptions)
     case caffeinate(display: Bool, minutes: Double?)
-    case timer(presets: [Double], stopwatch: Bool)
+    case timer(presets: [Double], stopwatch: Bool, design: TimerBarItem.Design)
     case audioOutput(tap: AudioOutputBarItem.TapAction, showName: Bool)
     case disk(path: String, show: DiskBarItem.Show, refreshInterval: Double)
     /// `hand`: the end of the bar the choice row opens from; nil follows the key's position.
@@ -691,8 +691,9 @@ enum ItemType: Decodable {
                 presets = text.split(whereSeparator: { $0 == "," || $0 == " " }).compactMap { Double($0) }
             }
             let lengths = (presets ?? []).filter { $0 > 0 }
-            self = .timer(presets: lengths.isEmpty ? [5, 10, 25] : lengths,
-                          stopwatch: try container.decodeIfPresent(Bool.self, forKey: .stopwatch) ?? true)
+            self = .timer(presets: lengths.isEmpty ? [5, 10, 15, 25, 45] : lengths,
+                          stopwatch: try container.decodeIfPresent(Bool.self, forKey: .stopwatch) ?? true,
+                          design: try container.decodeIfPresent(String.self, forKey: .design).flatMap(TimerBarItem.Design.init) ?? .today)
 
         case .audioOutput:
             let tap = try container.decodeIfPresent(String.self, forKey: .tap).flatMap(AudioOutputBarItem.TapAction.init) ?? .list

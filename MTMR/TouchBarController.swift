@@ -677,9 +677,9 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
             barItem = DnDBarItem(identifier: identifier)
         case let .caffeinate(display, minutes):
             barItem = CaffeinateBarItem(identifier: identifier, display: display, minutes: minutes)
-        case let .timer(presets, stopwatch):
-            // The lengths open across the bar with ✕ at the item's end.
-            barItem = TimerBarItem(identifier: identifier, presets: presets, stopwatch: stopwatch,
+        case let .timer(presets, stopwatch, design):
+            // The lengths open across the bar with the back chevron at the item's end.
+            barItem = TimerBarItem(identifier: identifier, presets: presets, stopwatch: stopwatch, design: design,
                                    closeSide: item.align == .left ? .left : .right)
         case let .audioOutput(tap, showName):
             barItem = AudioOutputBarItem(identifier: identifier, tap: tap, showName: showName,
