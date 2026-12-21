@@ -401,6 +401,7 @@ enum ItemType: Decodable {
     case disk(path: String, show: DiskBarItem.Show, refreshInterval: Double)
     case clipboard(count: Int, paste: Bool)
     case shortcut(name: String)
+    case bluetooth(showLowest: Bool, refreshInterval: Double)
 
     private enum CodingKeys: String, CodingKey {
         case type
@@ -449,6 +450,7 @@ enum ItemType: Decodable {
         case path, show
         case count, paste
         case name
+        case showLowest
     }
 
     enum ItemTypeRaw: String, Decodable {
@@ -486,6 +488,7 @@ enum ItemType: Decodable {
         case disk
         case clipboard
         case shortcut
+        case bluetooth
     }
 
     init(from decoder: Decoder) throws {
@@ -708,6 +711,10 @@ enum ItemType: Decodable {
         case .shortcut:
             let name = try container.decodeIfPresent(String.self, forKey: .name) ?? ""
             self = .shortcut(name: name.trimmingCharacters(in: .whitespacesAndNewlines))
+
+        case .bluetooth:
+            self = .bluetooth(showLowest: try container.decodeIfPresent(Bool.self, forKey: .showLowest) ?? true,
+                              refreshInterval: try ItemType.number(container, .refreshInterval) ?? 300)
         }
     }
 

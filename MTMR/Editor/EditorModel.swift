@@ -583,6 +583,7 @@ struct ItemTypeInfo {
         case "audioOutput": return ("hifispeaker", "Built in, follows the output device")
         case "disk": return ("internaldrive", nil)
         case "clipboard": return ("doc.on.clipboard", nil)
+        case "bluetooth": return ("headphones", "Built in, the device lowest on battery")
         case "windowSnap": return ("rectangle.lefthalf.inset.filled", "Built in, follows where it moves the window")
         case "claude": return (ItemGlyph.claude, "Built in, Claude's mascot, animated")
         case "dnd": return ("moon", "Built in, filled while on")
@@ -798,6 +799,10 @@ enum ItemCatalog {
                               FieldSpec(path: "animate", label: "Animate while charging", kind: .toggle(default: true)),
                               FieldSpec(path: "tapToCycle", label: "Tap to show time remaining", kind: .toggle(default: true)),
                               FieldSpec(path: "lowThreshold", label: "Low battery warning at (%)", kind: .number(placeholder: "20"))]),
+        ItemTypeInfo(type: "bluetooth", name: "Bluetooth Batteries", symbol: "headphones", category: "Status", defaults: [:],
+                     fields: [FieldSpec(path: "showLowest", label: "Show the lowest level on the key", kind: .toggle(default: true),
+                                        help: "A tap lists every device's level"),
+                              FieldSpec(path: "refreshInterval", label: "Refresh every (s)", kind: .number(placeholder: "300"))]),
         ItemTypeInfo(type: "weather", name: "Weather", symbol: "cloud.sun", category: "Status", defaults: [:],
                      fields: [FieldSpec(path: "api_key", label: "OpenWeatherMap API key", kind: .text(placeholder: "required")),
                               FieldSpec(path: "units", label: "Units", kind: .choice(["metric", "imperial"])),

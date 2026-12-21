@@ -228,6 +228,7 @@ Press and hold the battery item to open its page across the bar (`"holdOpens": "
 - disk (free disk space)
 - clipboard (recent copies; tap one to paste it)
 - shortcut (runs a named Apple Shortcut)
+- bluetooth (battery levels of AirPods, mice and keyboards)
 
 > Media Keys
 

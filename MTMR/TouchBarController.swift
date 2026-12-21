@@ -101,6 +101,8 @@ extension ItemType {
             return "com.ilfforever.stripe.clipboard."
         case .shortcut:
             return "com.ilfforever.stripe.shortcut."
+        case .bluetooth:
+            return "com.ilfforever.stripe.bluetooth."
         }
     }
 }
@@ -679,6 +681,9 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
                                        closeSide: item.align == .left ? .left : .right)
         case let .shortcut(name):
             barItem = ShortcutBarItem(identifier: identifier, name: name)
+        case let .bluetooth(showLowest, refreshInterval):
+            barItem = BluetoothBarItem(identifier: identifier, showLowest: showLowest, refreshInterval: refreshInterval,
+                                       closeSide: item.align == .left ? .left : .right)
         case var .claude(options):
             // The panel's back chevron defaults to the item's side of the bar.
             if options.closeSide == nil { options.closeSide = item.align == .left ? .left : .right }
