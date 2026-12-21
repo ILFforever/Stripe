@@ -259,6 +259,7 @@ struct RemovableRow<Content: View>: View {
             }
             .buttonStyle(.borderless)
             .help("Remove")
+            .accessibilityLabel("Remove")
         }
     }
 }
@@ -425,6 +426,7 @@ struct ColorControl: View {
                     }
                     .buttonStyle(.plain)
                     .help("Choose a color")
+                    .accessibilityLabel("Choose a color")
                 } else {
                     ColorPicker("", selection: Binding(
                         get: { Color(nsColor: value.namedOrHexColor ?? .clear) },
@@ -439,6 +441,7 @@ struct ColorControl: View {
             }
             .buttonStyle(.borderless)
             .help("Use the default")
+            .accessibilityLabel("Use the default")
             .opacity(value.isEmpty ? 0 : 1)
             .disabled(value.isEmpty)
         }
@@ -473,6 +476,7 @@ struct SymbolRow: View {
                     }
                     .buttonStyle(.borderless)
                     .help("Back to the built-in icon")
+                    .accessibilityLabel("Back to the built-in icon")
                     .opacity(value.isEmpty ? 0 : 1)
                     .disabled(value.isEmpty)
                 }
@@ -514,6 +518,7 @@ struct SymbolPicker: View {
                         }
                         .buttonStyle(.plain)
                         .help(name)
+                        .accessibilityLabel(name)
                     }
                 }
             }
