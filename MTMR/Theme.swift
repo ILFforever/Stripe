@@ -118,7 +118,7 @@ struct Theme {
         var keyRadius: CGFloat = 6
         /// The gray of a key Stripe draws (a slider's panel).
         var keyFill = NSColor(white: 1, alpha: 0.14)
-        /// Tiles and controls inside a panel (Battery Overview, Claude, Now Playing).
+        /// Tiles and controls inside a panel (Battery Overview, Claude, panel buttons).
         var tileRadius: CGFloat = 7
         var tileFill = NSColor(white: 1, alpha: 0.1)
         /// A tile's small caption above its value, and the units and words beside a value.
