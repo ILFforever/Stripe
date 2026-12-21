@@ -774,52 +774,21 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
            parameters.last?.trimmingCharacters(in: .whitespaces).isEmpty ?? true {
             return nil // e.g. an action just added in Settings, before a command is typed
         }
-        switch action.value {
-        case let .hidKey(keycode: keycode):
-            if keycode == NX_KEYTYPE_PLAY { return { MusicPlayer.playPause() } }
-            return { AccessibilityPermission.requestIfNeeded(); HIDPostAuxKey(keycode) }
-        case let .keyPress(keycode: keycode):
-            return { AccessibilityPermission.requestIfNeeded(); GenericKeyPress(keyCode: CGKeyCode(keycode)).send() }
-        case let .appleScript(source: source):
-            guard let appleScript = source.appleScript else {
-                print("cannot create apple script for item \(action)")
-                return {}
-            }
-            return {
-                DispatchQueue.appleScriptQueue.async {
-                    var error: NSDictionary?
-                    appleScript.executeAndReturnError(&error)
-                    if let error = error {
-                        print("error \(error) when handling \(action) ")
-                    }
-                }
-            }
-        case let .shellScript(executable: executable, parameters: parameters):
-            return {
-                let task = Process()
-                task.launchPath = executable
-                task.arguments = parameters
-                task.launch()
-            }
-        case let .openUrl(url: url):
-            return {
-                if let url = URL(string: url), NSWorkspace.shared.open(url) {
-                    #if DEBUG
-                        print("URL was successfully opened")
-                    #endif
-                } else {
-                    print("error", url)
-                }
-            }
-        case let .custom(closure: closure):
-            return closure
-        case .none:
-            return nil
-        }
+        return closure(for: action.value)
     }
 
     func action(forItem item: BarItemDefinition) -> (() -> Void)? {
-        switch item.legacyAction {
+        closure(for: item.legacyAction.value)
+    }
+
+    func longAction(forItem item: BarItemDefinition) -> (() -> Void)? {
+        closure(for: item.legacyLongAction.value)
+    }
+
+    /// What tapping (or holding) does, for an action from the preset. Slow work
+    /// (AppleScript) runs off the main thread, so the bar doesn't freeze.
+    func closure(for value: Action.Value) -> (() -> Void)? {
+        switch value {
         case let .hidKey(keycode: keycode):
             if keycode == NX_KEYTYPE_PLAY { return { MusicPlayer.playPause() } }
             return { AccessibilityPermission.requestIfNeeded(); HIDPostAuxKey(keycode) }
@@ -827,7 +796,7 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
             return { AccessibilityPermission.requestIfNeeded(); GenericKeyPress(keyCode: CGKeyCode(keycode)).send() }
         case let .appleScript(source: source):
             guard let appleScript = source.appleScript else {
-                print("cannot create apple script for item \(item)")
+                print("cannot create apple script for \(value)")
                 return {}
             }
             return {
@@ -835,16 +804,18 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
                     var error: NSDictionary?
                     appleScript.executeAndReturnError(&error)
                     if let error = error {
-                        print("error \(error) when handling \(item) ")
+                        print("error \(error) when running \(value)")
                     }
                 }
             }
         case let .shellScript(executable: executable, parameters: parameters):
             return {
                 let task = Process()
-                task.launchPath = executable
+                task.executableURL = URL(fileURLWithPath: executable)
                 task.arguments = parameters
-                task.launch()
+                // (launch() raised an Objective-C exception, which quit the app,
+                // when the executable didn't exist.)
+                do { try task.run() } catch { NSLog("Stripe: couldn't run \(executable): \(error)") }
             }
         case let .openUrl(url: url):
             return {
@@ -862,47 +833,33 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
             return nil
         }
     }
+}
 
-    func longAction(forItem item: BarItemDefinition) -> (() -> Void)? {
-        switch item.legacyLongAction {
-        case let .hidKey(keycode: keycode):
-            if keycode == NX_KEYTYPE_PLAY { return { MusicPlayer.playPause() } }
-            return { AccessibilityPermission.requestIfNeeded(); HIDPostAuxKey(keycode) }
-        case let .keyPress(keycode: keycode):
-            return { AccessibilityPermission.requestIfNeeded(); GenericKeyPress(keyCode: CGKeyCode(keycode)).send() }
-        case let .appleScript(source: source):
-            guard let appleScript = source.appleScript else {
-                print("cannot create apple script for item \(item)")
-                return {}
-            }
-            return {
-                var error: NSDictionary?
-                appleScript.executeAndReturnError(&error)
-                if let error = error {
-                    print("error \(error) when handling \(item) ")
-                }
-            }
-        case let .shellScript(executable: executable, parameters: parameters):
-            return {
-                let task = Process()
-                task.launchPath = executable
-                task.arguments = parameters
-                task.launch()
-            }
-        case let .openUrl(url: url):
-            return {
-                if let url = URL(string: url), NSWorkspace.shared.open(url) {
-                    #if DEBUG
-                        print("URL was successfully opened")
-                    #endif
-                } else {
-                    print("error", url)
-                }
-            }
-        case let .custom(closure: closure):
-            return closure
-        case .none:
-            return nil
+/// The legacy "action" / "longAction" keys as the same actions "actions" holds.
+extension LegacyActionType {
+    var value: Action.Value {
+        switch self {
+        case .none: return .none
+        case let .hidKey(keycode): return .hidKey(keycode: keycode)
+        case let .keyPress(keycode): return .keyPress(keycode: keycode)
+        case let .appleScript(source): return .appleScript(source: source)
+        case let .shellScript(executable, parameters): return .shellScript(executable: executable, parameters: parameters)
+        case let .custom(closure): return .custom(closure: closure)
+        case let .openUrl(url): return .openUrl(url: url)
+        }
+    }
+}
+
+extension LegacyLongActionType {
+    var value: Action.Value {
+        switch self {
+        case .none: return .none
+        case let .hidKey(keycode): return .hidKey(keycode: keycode)
+        case let .keyPress(keycode): return .keyPress(keycode: keycode)
+        case let .appleScript(source): return .appleScript(source: source)
+        case let .shellScript(executable, parameters): return .shellScript(executable: executable, parameters: parameters)
+        case let .custom(closure): return .custom(closure: closure)
+        case let .openUrl(url): return .openUrl(url: url)
         }
     }
 }
