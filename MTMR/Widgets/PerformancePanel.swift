@@ -130,6 +130,8 @@ final class PerformancePanelContent: NSObject {
     private(set) var view: NSView!
 
     private let stats = PerformanceStats.shared
+    /// Keeps the readings coming while the page (or its preview in Settings) exists.
+    private var statsUse: PerformanceStats.Use?
     private let apps = AppCPU()
     private let gpuApps = AppGPU()
     private static let samplingQueue = DispatchQueue(label: "com.ilfforever.stripe.appCPU")
@@ -219,7 +221,7 @@ final class PerformancePanelContent: NSObject {
         slab.onLayout = { [weak self] in self?.fitTiles() }
         view = slab
 
-        stats.start()
+        statsUse = stats.use()
         if tileViews[.apps] != nil {
             let apps = self.apps, gpuApps = self.gpuApps
             PerformancePanelContent.samplingQueue.async { // baselines
@@ -488,7 +490,7 @@ final class PerformancePanel: NSObject, NSTouchBarDelegate {
 
     private let identifier = NSTouchBarItem.Identifier("com.ilfforever.stripe.performancePanel")
     private var content: PerformancePanelContent?
-    private var timer: Timer?
+    private var timer: RepeatingTimer?
 
     var isOpen: Bool { timer != nil }
 
@@ -503,7 +505,7 @@ final class PerformancePanel: NSObject, NSTouchBarDelegate {
             context.duration = 0.2
             content.view.animator().alphaValue = 1
         }
-        timer = Timer.scheduledTimer(withTimeInterval: PerformanceStats.interval, repeats: true) { [weak self] _ in
+        timer = RepeatingTimer(interval: PerformanceStats.interval, tolerance: 0.5) { [weak self] in
             self?.refresh()
         }
     }

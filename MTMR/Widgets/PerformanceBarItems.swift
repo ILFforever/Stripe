@@ -30,7 +30,8 @@ extension CustomButtonTouchBarItem {
 }
 
 final class GPUBarItem: CustomButtonTouchBarItem, TearDownable {
-    private var timer: Timer?
+    private var timer: RepeatingTimer?
+    private var statsUse: PerformanceStats.Use?
 
     init(identifier: NSTouchBarItem.Identifier, refreshInterval: TimeInterval, panel: PerformancePanelOptions) {
         super.init(identifier: identifier, title: "")
@@ -38,8 +39,8 @@ final class GPUBarItem: CustomButtonTouchBarItem, TearDownable {
         image = NSImage(systemSymbolName: "cube", accessibilityDescription: "GPU")
         opensActivityMonitor()
         opensPerformancePanel(panel)
-        PerformanceStats.shared.start()
-        timer = Timer.scheduledTimer(withTimeInterval: max(refreshInterval, PerformanceStats.interval), repeats: true) { [weak self] _ in
+        statsUse = PerformanceStats.shared.use()
+        timer = RepeatingTimer(interval: max(refreshInterval, PerformanceStats.interval), tolerance: 0.5) { [weak self] in
             self?.refresh()
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in self?.refresh() }
@@ -68,6 +69,7 @@ final class GPUBarItem: CustomButtonTouchBarItem, TearDownable {
     func tearDown() {
         timer?.invalidate()
         timer = nil
+        statsUse = nil
     }
 }
 
@@ -92,7 +94,8 @@ final class PerformanceBarItem: CustomButtonTouchBarItem, TearDownable {
 
     private let design: Design
     private let palette: PerformancePalette
-    private var timer: Timer?
+    private var timer: RepeatingTimer?
+    private var statsUse: PerformanceStats.Use?
 
     private static let labelFont = NSFont.systemFont(ofSize: 8, weight: .semibold)
     private static let valueFont = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .semibold)
@@ -107,11 +110,11 @@ final class PerformanceBarItem: CustomButtonTouchBarItem, TearDownable {
         pictureView.translatesAutoresizingMaskIntoConstraints = false
         opensActivityMonitor()
         opensPerformancePanel(panel)
-        PerformanceStats.shared.start()
+        statsUse = PerformanceStats.shared.use()
         refresh()
         // Once the first CPU figure is in (PerformanceStats.start).
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { [weak self] in self?.refresh() }
-        timer = Timer.scheduledTimer(withTimeInterval: PerformanceStats.interval, repeats: true) { [weak self] _ in
+        timer = RepeatingTimer(interval: PerformanceStats.interval, tolerance: 0.5) { [weak self] in
             self?.refresh()
         }
     }
@@ -260,5 +263,6 @@ final class PerformanceBarItem: CustomButtonTouchBarItem, TearDownable {
     func tearDown() {
         timer?.invalidate()
         timer = nil
+        statsUse = nil
     }
 }

@@ -45,22 +45,51 @@ final class PerformanceStats {
     let performanceCores = PerformanceStats.sysctlInt("hw.perflevel0.logicalcpu") ?? 0
     let chipName = PerformanceStats.sysctlString("machdep.cpu.brand_string") ?? "GPU"
 
-    private var timer: Timer?
+    private var timer: RepeatingTimer?
     private var previousTicks: [[UInt32]] = []
+    /// How many widgets and pages are using the readings; sampling stops at zero.
+    private var users = 0
 
     private init() {}
 
-    /// Starts sampling (idempotent); the widgets and pages call it.
-    func start() {
+    /// Keeps the readings coming while it's held: the widgets and pages each hold
+    /// one, and drop it in tearDown (or when they go away). Sampling stops once
+    /// nothing holds one, instead of running for the rest of the app's life.
+    final class Use {
+        fileprivate init() {}
+        deinit {
+            DispatchQueue.main.async { PerformanceStats.shared.release() }
+        }
+    }
+
+    /// Starts sampling, if it isn't already, until the returned Use goes away.
+    func use() -> Use {
+        users += 1
+        start()
+        return Use()
+    }
+
+    private func release() {
+        users = max(users - 1, 0)
+        guard users == 0 else { return }
+        timer?.invalidate()
+        timer = nil
+        // A later start takes a fresh baseline, so a stale one doesn't skew the first figure.
+        previousTicks = []
+    }
+
+    private func start() {
         guard timer == nil else { return }
         sample()
         // CPU load is the change between two samples: a quick second one, so
         // the first figures aren't 0% for the whole first interval.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.sample() }
-        timer = Timer.scheduledTimer(withTimeInterval: PerformanceStats.interval, repeats: true) { [weak self] _ in
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            guard let self = self, self.timer != nil else { return }
+            self.sample()
+        }
+        timer = RepeatingTimer(interval: PerformanceStats.interval, tolerance: 0.5) { [weak self] in
             self?.sample()
         }
-        timer?.tolerance = 0.5
     }
 
     /// Average load of the performance and efficiency cores.
