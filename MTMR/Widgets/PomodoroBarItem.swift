@@ -115,8 +115,10 @@ class PomodoroBarItem: CustomButtonTouchBarItem, Widget, TearDownable {
     private func start() {
         timeLeft = Int(typeTime == .work ? workTime : restTime)
         let queue: DispatchQueue = DispatchQueue(label: "Timer")
-        timer = DispatchSource.makeTimerSource(flags: .strict, queue: queue)
-        timer?.schedule(deadline: .now(), repeating: .seconds(1), leeway: .never)
+        // A little leeway lets the system group this wakeup with others; ticks
+        // stay on their one-second schedule, so the countdown doesn't drift.
+        timer = DispatchSource.makeTimerSource(queue: queue)
+        timer?.schedule(deadline: .now(), repeating: .seconds(1), leeway: .milliseconds(100))
         timer?.setEventHandler(handler: tick)
         timer?.resume()
 
