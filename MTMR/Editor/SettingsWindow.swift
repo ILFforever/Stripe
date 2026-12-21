@@ -95,6 +95,10 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
                 }
                 return event
             }
+            keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                guard let self = self, event.window === self.window else { return event }
+                return self.handleKey(event) ? nil : event
+            }
         } else {
             document.load() // pick up edits made elsewhere while the window was closed
         }
@@ -107,6 +111,44 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 
     func close() {
         window?.performClose(nil)
+    }
+
+    private var keyMonitor: Any?
+
+    /// Keys for the selected item, as in other Mac editors: ← and → select the
+    /// item beside it, Delete removes it, ⌘D duplicates it and Esc deselects.
+    /// Left to text fields while one is being edited, and to the outline's
+    /// own arrow keys. Returns whether the key was used.
+    private func handleKey(_ event: NSEvent) -> Bool {
+        guard let window = window, !(window.firstResponder is NSTextView) else { return false }
+        let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        let item = document.find(session.selection)
+        switch (Int(event.keyCode), modifiers) {
+        case (51, []), (117, []): // Delete, Forward Delete
+            guard let item = item else { return false }
+            session.selection = nil
+            withAnimation { document.remove(item) }
+            return true
+        case (2, [.command]): // ⌘D
+            guard let item = item else { return false }
+            document.duplicate(item)
+            return true
+        case (53, []): // Esc
+            guard session.selection != nil || session.barPanel != nil else { return false }
+            session.selection = nil
+            session.barPanel = nil
+            return true
+        case (123, []), (124, []): // ←, →
+            guard let item = item, !(window.firstResponder is NSTableView) else { return false }
+            let siblings = document.parent(of: item)?.children
+                ?? ["left", "center", "right"].flatMap { document.items(aligned: $0) }
+            guard let index = siblings.firstIndex(where: { $0 === item }) else { return false }
+            let next = index + (event.keyCode == 123 ? -1 : 1)
+            if siblings.indices.contains(next) { session.selection = siblings[next].id }
+            return true
+        default:
+            return false
+        }
     }
 
     /// The pointer in SwiftUI's global coordinates for this window (content view,
