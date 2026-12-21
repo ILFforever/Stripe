@@ -110,6 +110,11 @@ final class PerformancePanelPreviewModel: ObservableObject {
     func stop() {
         timer?.invalidate()
         timer = nil
+        // Drop the page so its PerformanceStats.Use ends and sampling stops
+        // once Settings no longer shows it; show() rebuilds it.
+        host.subviews.forEach { $0.removeFromSuperview() }
+        content = nil
+        options = nil
     }
 
     /// The page options the bar would use for this item, read by the real parser.
