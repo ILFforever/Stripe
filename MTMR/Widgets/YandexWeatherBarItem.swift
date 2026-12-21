@@ -9,7 +9,7 @@
 import Cocoa
 import CoreLocation
 
-class YandexWeatherBarItem: CustomButtonTouchBarItem, CLLocationManagerDelegate {
+class YandexWeatherBarItem: CustomButtonTouchBarItem, CLLocationManagerDelegate, TearDownable {
     private let activity: NSBackgroundActivityScheduler
     private let unitsStr = "°C"
     private let iconsSource = [
@@ -54,8 +54,10 @@ class YandexWeatherBarItem: CustomButtonTouchBarItem, CLLocationManagerDelegate 
 
         activity.repeats = true
         activity.qualityOfService = .utility
-        activity.schedule { (completion: NSBackgroundActivityScheduler.CompletionHandler) in
-            self.updateWeather()
+        // Weakly: the scheduler holds this block, so a strong capture kept the item
+        // (and its updates) alive after the bar replaced it.
+        activity.schedule { [weak self] (completion: NSBackgroundActivityScheduler.CompletionHandler) in
+            self?.updateWeather()
             completion(NSBackgroundActivityScheduler.Result.finished)
         }
         updateWeather()
@@ -66,10 +68,7 @@ class YandexWeatherBarItem: CustomButtonTouchBarItem, CLLocationManagerDelegate 
         manager.startUpdatingLocation()
         
         if actions.filter({ $0.trigger == .singleTap }).isEmpty {
-            actions.append(ItemAction(
-                trigger: .singleTap,
-                defaultTapAction
-            ))
+            actions.append(ItemAction(trigger: .singleTap) { [weak self] in self?.defaultTapAction() })
         }
     }
 
@@ -144,6 +143,12 @@ class YandexWeatherBarItem: CustomButtonTouchBarItem, CLLocationManagerDelegate 
 
     func locationManager(_: CLLocationManager, didChangeAuthorization _: CLAuthorizationStatus) {
         updateWeather()
+    }
+
+    func tearDown() {
+        activity.invalidate()
+        manager?.stopUpdatingLocation()
+        manager?.delegate = nil
     }
 
     deinit {

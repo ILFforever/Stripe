@@ -9,7 +9,7 @@
 import Cocoa
 import CoreLocation
 
-class WeatherBarItem: CustomButtonTouchBarItem, CLLocationManagerDelegate {
+class WeatherBarItem: CustomButtonTouchBarItem, CLLocationManagerDelegate, TearDownable {
     private let activity: NSBackgroundActivityScheduler
     private var units: String
     private var api_key: String
@@ -58,8 +58,10 @@ class WeatherBarItem: CustomButtonTouchBarItem, CLLocationManagerDelegate {
 
         activity.repeats = true
         activity.qualityOfService = .utility
-        activity.schedule { (completion: NSBackgroundActivityScheduler.CompletionHandler) in
-            self.updateWeather()
+        // Weakly: the scheduler holds this block, so a strong capture kept the item
+        // (and its updates) alive after the bar replaced it.
+        activity.schedule { [weak self] (completion: NSBackgroundActivityScheduler.CompletionHandler) in
+            self?.updateWeather()
             completion(NSBackgroundActivityScheduler.Result.finished)
         }
         updateWeather()
@@ -80,9 +82,10 @@ class WeatherBarItem: CustomButtonTouchBarItem, CLLocationManagerDelegate {
 
             let task = URLSession.shared.dataTask(with: urlRequest) { data, _, error in
 
-                if error == nil {
+                // A reply that isn't the expected JSON object is skipped, not a crash.
+                if error == nil, let data = data {
                     do {
-                        let json = try JSONSerialization.jsonObject(with: data!, options: .mutableContainers) as! [String: AnyObject]
+                        guard let json = try JSONSerialization.jsonObject(with: data, options: .mutableContainers) as? [String: AnyObject] else { return }
 //                        print(json)
                         var temperature: Int!
                         var condition_icon = ""
@@ -97,8 +100,8 @@ class WeatherBarItem: CustomButtonTouchBarItem, CLLocationManagerDelegate {
                             high = (main["temp_max"] as? Double).map { Int($0.rounded()) }
                         }
 
-                        if let weather = json["weather"] as? NSArray, let item = weather[0] as? NSDictionary {
-                            let icon = item["icon"] as! String
+                        if let weather = json["weather"] as? NSArray, let item = weather.firstObject as? NSDictionary,
+                           let icon = item["icon"] as? String {
                             iconCode = icon
                             if let test = self.iconsSource[icon] {
                                 condition_icon = test
@@ -181,6 +184,12 @@ class WeatherBarItem: CustomButtonTouchBarItem, CLLocationManagerDelegate {
         updateWeather()
     }
     
+    func tearDown() {
+        activity.invalidate()
+        manager?.stopUpdatingLocation()
+        manager?.delegate = nil
+    }
+
     deinit {
         activity.invalidate()
     }

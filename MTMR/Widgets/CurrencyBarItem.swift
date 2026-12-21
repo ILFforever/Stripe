@@ -9,7 +9,7 @@
 import Cocoa
 import CoreLocation
 
-class CurrencyBarItem: CustomButtonTouchBarItem {
+class CurrencyBarItem: CustomButtonTouchBarItem, TearDownable {
     private let activity: NSBackgroundActivityScheduler
     private var prefix: String
     private var postfix: String
@@ -104,8 +104,10 @@ class CurrencyBarItem: CustomButtonTouchBarItem {
 
         activity.repeats = true
         activity.qualityOfService = .utility
-        activity.schedule { (completion: NSBackgroundActivityScheduler.CompletionHandler) in
-            self.updateCurrency()
+        // Weakly: the scheduler holds this block, so a strong capture kept the item
+        // (and its updates) alive after the bar replaced it.
+        activity.schedule { [weak self] (completion: NSBackgroundActivityScheduler.CompletionHandler) in
+            self?.updateCurrency()
             completion(NSBackgroundActivityScheduler.Result.finished)
         }
         updateCurrency()
@@ -119,9 +121,10 @@ class CurrencyBarItem: CustomButtonTouchBarItem {
         let urlRequest = URLRequest(url: URL(string: "https://api.coinbase.com/v2/exchange-rates?currency=\(from)")!)
 
         let task = URLSession.shared.dataTask(with: urlRequest) { data, _, error in
-            if error == nil {
+            // A reply that isn't the expected JSON object is skipped, not a crash.
+            if error == nil, let data = data {
                 do {
-                    let json = try JSONSerialization.jsonObject(with: data!, options: .mutableContainers) as! [String: AnyObject]
+                    guard let json = try JSONSerialization.jsonObject(with: data, options: .mutableContainers) as? [String: AnyObject] else { return }
                     var value: Float32!
 
                     if let data_array = json["data"] as? [String: AnyObject] {
@@ -206,6 +209,10 @@ class CurrencyBarItem: CustomButtonTouchBarItem {
         attributedTitle = text
     }
     
+    func tearDown() {
+        activity.invalidate()
+    }
+
     deinit {
         activity.invalidate()
     }

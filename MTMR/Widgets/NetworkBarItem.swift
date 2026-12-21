@@ -12,7 +12,15 @@ class NetworkBarItem: CustomButtonTouchBarItem, Widget, TearDownable {
     private var bandwidthProcess: Process?
     private var dataObserver: NSObjectProtocol?
 
+    private var activityObserver: NSObjectProtocol?
+
     func tearDown() {
+        activityObserver.map(NotificationCenter.default.removeObserver)
+        activityObserver = nil
+        stopMonitoringProcess()
+    }
+
+    private func stopMonitoringProcess() {
         if let observer = dataObserver { NotificationCenter.default.removeObserver(observer) }
         dataObserver = nil
         bandwidthProcess?.terminate()
@@ -34,6 +42,17 @@ class NetworkBarItem: CustomButtonTouchBarItem, Widget, TearDownable {
         minimumTitleWidth = ceil(NSAttributedString(string: "↑000.0 KB/s", attributes: [.font: NetworkBarItem.titleFont]).size().width
             + NetworkBarItem.arrowGap)
         startMonitoringProcess()
+        // netstat reports every second; stop it while the displays sleep, and start it
+        // afresh on waking (resumed, its first line would span the whole pause).
+        activityObserver = NotificationCenter.default.addObserver(forName: BarActivity.didChange, object: nil, queue: .main) {
+            [weak self] _ in
+            guard let self = self else { return }
+            if BarActivity.shared.isAwake {
+                if self.bandwidthProcess == nil { self.startMonitoringProcess() }
+            } else {
+                self.stopMonitoringProcess()
+            }
+        }
     }
 
     required init?(coder _: NSCoder) {
@@ -43,9 +62,6 @@ class NetworkBarItem: CustomButtonTouchBarItem, Widget, TearDownable {
     func startMonitoringProcess() {
         var pipe: Pipe
         var outputHandle: FileHandle
-        var dSpeed: UInt64?
-        var uSpeed: UInt64?
-        var curr: Array<Substring>?
         var dataAvailable: NSObjectProtocol?
 
         pipe = Pipe()
@@ -66,34 +82,15 @@ class NetworkBarItem: CustomButtonTouchBarItem, Widget, TearDownable {
             let data = pipe.fileHandleForReading.availableData
             if data.count > 0 {
                 if let str = NSString(data: data, encoding: String.Encoding.utf8.rawValue) {
-                    curr = [""]
-                    curr = str
-                        .replacingOccurrences(of: "  ", with: " ")
-                        .split(separator: " ")
-                    if curr == nil || (curr?.count)! < 6 {} else {
-                        if Int64(curr![2]) == nil {} else {
-                            dSpeed = UInt64(curr![2])
-                            uSpeed = UInt64(curr![5])
-
-                            self.setTitle(up: self.getHumanizeSize(speed: uSpeed!), down: self.getHumanizeSize(speed: dSpeed!))
-                        }
+                    // "packets errs bytes packets errs bytes colls": bytes in, then out.
+                    let fields = str.replacingOccurrences(of: "  ", with: " ").split(separator: " ")
+                    if fields.count >= 6, let down = UInt64(fields[2]), let up = UInt64(fields[5]) {
+                        self.setTitle(up: self.getHumanizeSize(speed: up), down: self.getHumanizeSize(speed: down))
                     }
                 }
                 outputHandle.waitForDataInBackgroundAndNotify()
             } else if let dataAvailable = dataAvailable {
                 NotificationCenter.default.removeObserver(dataAvailable)
-            }
-        }
-
-        var dataReady: NSObjectProtocol?
-        dataReady = NotificationCenter.default.addObserver(
-            forName: Process.didTerminateNotification,
-            object: outputHandle,
-            queue: nil
-        ) { _ -> Void in
-            print("Task terminated!")
-            if let observer = dataReady {
-                NotificationCenter.default.removeObserver(observer)
             }
         }
 
