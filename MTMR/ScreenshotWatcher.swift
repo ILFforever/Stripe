@@ -32,11 +32,12 @@ final class ScreenshotWatcher {
     /// Whether the Screenshot toolbar is open right now (as of the last check).
     private(set) var isOpen = false
 
-    private var timer: Timer?
+    private var timer: RepeatingTimer?
 
     private func start() {
-        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.check() }
-        timer?.tolerance = 0.3
+        // (Asks the window server for every window on screen, so it stops while the
+        // displays sleep, when the toolbar can't be open.)
+        timer = RepeatingTimer(interval: 1, tolerance: 0.3) { [weak self] in self?.check() }
     }
 
     private func stop() {

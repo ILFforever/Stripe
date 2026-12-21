@@ -174,24 +174,41 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(withTitle: "Quit \(Brand.name)", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
     }
 
+    /// Reloads the bar when items.json changes on disk (e.g. "Edit JSON…").
     func reloadOnDefaultConfigChanged() {
-        let file = NSURL.fileURL(withPath: standardConfigPath)
+        watchConfigFile()
+    }
 
-        let fd = open(file.path, O_EVTONLY)
-
-        fileSystemSource = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: .write, queue: DispatchQueue(label: "DefaultConfigChanged"))
-
-        fileSystemSource?.setEventHandler(handler: {
+    /// Watches items.json itself. Editors that save by replacing the file (most
+    /// do, atomically) leave the watched file deleted or renamed, after which it
+    /// never changes again; so on those events the new file is watched instead.
+    private func watchConfigFile() {
+        fileSystemSource?.cancel()
+        fileSystemSource = nil
+        let path = standardConfigPath
+        let fd = open(path, O_EVTONLY)
+        guard fd >= 0 else {
+            // Not there (mid-replace, or not created yet): look again shortly.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.watchConfigFile() }
+            return
+        }
+        let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: [.write, .delete, .rename],
+                                                               queue: DispatchQueue(label: "DefaultConfigChanged"))
+        source.setEventHandler { [weak self, weak source] in
+            let events = source?.data ?? []
             DispatchQueue.main.async {
+                if !events.isDisjoint(with: [.delete, .rename]) {
+                    // The replacement is usually in place by now; give it a moment anyway.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { self?.watchConfigFile() }
+                }
                 guard Date() > TouchBarController.shared.ignoreFileWatcherUntil else { return }
-                TouchBarController.shared.reloadPreset(path: file.path)
+                TouchBarController.shared.reloadPreset(path: path)
             }
-        })
-
-        fileSystemSource?.setCancelHandler(handler: {
+        }
+        source.setCancelHandler {
             close(fd)
-        })
-
-        fileSystemSource?.resume()
+        }
+        source.resume()
+        fileSystemSource = source
     }
 }

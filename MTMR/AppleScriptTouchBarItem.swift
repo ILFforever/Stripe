@@ -21,7 +21,9 @@ class AppleScriptTouchBarItem: CustomButtonTouchBarItem, TearDownable {
         isBordered = false
         hideUntilFirstTitle()
         forceHideConstraint = view.widthAnchor.constraint(equalToConstant: 0)
-        title = "scheduled"
+        // MTMR showed "scheduled" until the first result; a key waiting for its first
+        // title stays hidden instead (setting this one revealed it at once).
+        if !isAwaitingFirstTitle { title = "scheduled" }
         DispatchQueue.appleScriptQueue.async {
             guard let script = source.appleScript else {
                 DispatchQueue.main.async {
