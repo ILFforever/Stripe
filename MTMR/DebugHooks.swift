@@ -114,6 +114,9 @@ enum DebugHooks {
             // Closes the open panel the way its back chevron does.
             PerformancePanel.shared.close()
             ChoiceBar.closeShown()
+        case let command where command.hasPrefix("choose "):
+            // "choose 2": taps the open panel's second tile.
+            if let index = Int(command.dropFirst(7)) { ChoiceBar.chooseShown(index) }
         case let page where page.hasPrefix("performance"):
             // "performance", "performance cpu" or "performance gpu": opens that page.
             let kind = PerformancePanelOptions.Kind(rawValue: String(page.dropFirst(12))) ?? .unified

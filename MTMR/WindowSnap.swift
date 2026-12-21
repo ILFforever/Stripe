@@ -2,11 +2,13 @@
 //  WindowSnap.swift
 //  Stripe
 //
-//  Moves the front window to the left or right half of its screen, fills the
-//  screen with it, or sends it to the next display, through the Accessibility
-//  permission Stripe already asks for. Used by the `windowSnap` key:
+//  Moves the front window to a part of its screen (a half, a third, a
+//  quarter, the middle), fills the screen with it, or sends it to the next
+//  display, through the Accessibility permission Stripe already asks for.
+//  Used by the `windowSnap` key:
 //
-//    { "type": "windowSnap", "to": "left" }   // "right", "full", "nextDisplay"
+//    { "type": "windowSnap", "to": "left" }    // any Target's raw value
+//    { "type": "windowSnap", "to": "choose" }  // a panel of every layout
 //
 //  "Full" fills the screen without entering full-screen mode, as the Window
 //  menu's Fill does. Screens' usable areas leave out the menu bar and Dock.
@@ -18,6 +20,15 @@ import ApplicationServices
 enum WindowSnap {
     enum Target: String, CaseIterable {
         case left, right, full, nextDisplay
+        case leftThird, centerThird, rightThird
+        case topLeft, topRight, bottomLeft, bottomRight
+        case center
+
+        /// The four kept from the start, in the Window Snapping group.
+        static let basic: [Target] = [.left, .right, .full, .nextDisplay]
+        /// The layouts panel's order.
+        static let layouts: [Target] = [.left, .right, .leftThird, .centerThird, .rightThird,
+                                        .topLeft, .topRight, .bottomLeft, .bottomRight, .full, .center, .nextDisplay]
 
         var name: String {
             switch self {
@@ -25,6 +36,34 @@ enum WindowSnap {
             case .right: return "Right Half"
             case .full: return "Fill Screen"
             case .nextDisplay: return "Next Display"
+            case .leftThird: return "Left Third"
+            case .centerThird: return "Center Third"
+            case .rightThird: return "Right Third"
+            case .topLeft: return "Top Left"
+            case .topRight: return "Top Right"
+            case .bottomLeft: return "Bottom Left"
+            case .bottomRight: return "Bottom Right"
+            case .center: return "Center"
+            }
+        }
+
+        /// The part of the screen it takes, as fractions measured from the
+        /// screen's top left; nil for the next display.
+        var region: CGRect? {
+            let third: CGFloat = 1.0 / 3
+            switch self {
+            case .left: return CGRect(x: 0, y: 0, width: 0.5, height: 1)
+            case .right: return CGRect(x: 0.5, y: 0, width: 0.5, height: 1)
+            case .full: return CGRect(x: 0, y: 0, width: 1, height: 1)
+            case .nextDisplay: return nil
+            case .leftThird: return CGRect(x: 0, y: 0, width: third, height: 1)
+            case .centerThird: return CGRect(x: third, y: 0, width: third, height: 1)
+            case .rightThird: return CGRect(x: 2 * third, y: 0, width: third, height: 1)
+            case .topLeft: return CGRect(x: 0, y: 0, width: 0.5, height: 0.5)
+            case .topRight: return CGRect(x: 0.5, y: 0, width: 0.5, height: 0.5)
+            case .bottomLeft: return CGRect(x: 0, y: 0.5, width: 0.5, height: 0.5)
+            case .bottomRight: return CGRect(x: 0.5, y: 0.5, width: 0.5, height: 0.5)
+            case .center: return CGRect(x: 0.2, y: 0.15, width: 0.6, height: 0.7)
             }
         }
 
@@ -36,9 +75,35 @@ enum WindowSnap {
             case .right: candidates = ["rectangle.righthalf.inset.filled", "rectangle.righthalf.filled"]
             case .full: candidates = ["rectangle.inset.filled", "rectangle.fill"]
             case .nextDisplay: candidates = ["display.2", "rectangle.on.rectangle"]
+            case .leftThird: candidates = ["rectangle.leftthird.inset.filled", "rectangle.split.3x1"]
+            case .centerThird: candidates = ["rectangle.center.inset.filled", "rectangle.split.3x1"]
+            case .rightThird: candidates = ["rectangle.rightthird.inset.filled", "rectangle.split.3x1"]
+            case .topLeft: candidates = ["rectangle.inset.topleft.filled", "rectangle.split.2x2"]
+            case .topRight: candidates = ["rectangle.inset.topright.filled", "rectangle.split.2x2"]
+            case .bottomLeft: candidates = ["rectangle.inset.bottomleft.filled", "rectangle.split.2x2"]
+            case .bottomRight: candidates = ["rectangle.inset.bottomright.filled", "rectangle.split.2x2"]
+            case .center: candidates = ["rectangle.center.inset.filled", "macwindow"]
             }
             return candidates.first { NSImage(systemSymbolName: $0, accessibilityDescription: nil) != nil } ?? "macwindow"
         }
+    }
+
+    /// The layout key's icon (`"to": "choose"`).
+    static var chooserSymbol: String {
+        ["rectangle.split.2x1", "rectangle.inset.filled"]
+            .first { NSImage(systemSymbolName: $0, accessibilityDescription: nil) != nil } ?? "macwindow"
+    }
+
+    /// Where a target with a region puts a window on a screen whose usable
+    /// area is `area` (Cocoa coordinates, origin bottom left). Edges are
+    /// rounded to whole points, so neighbors (two halves, three thirds) meet.
+    static func rect(for region: CGRect, in area: NSRect) -> NSRect {
+        let left = (area.minX + region.minX * area.width).rounded()
+        let right = (area.minX + region.maxX * area.width).rounded()
+        // The region measures down from the top; Cocoa measures up from the bottom.
+        let top = (area.maxY - region.minY * area.height).rounded()
+        let bottom = (area.maxY - region.maxY * area.height).rounded()
+        return NSRect(x: left, y: bottom, width: right - left, height: top - bottom)
     }
 
     private static let queue = DispatchQueue(label: "com.ilfforever.stripe.windowSnap", qos: .userInitiated)
@@ -68,15 +133,9 @@ enum WindowSnap {
             let index = screens.firstIndex { $0.frame.contains(center) } ?? 0
             let area = screens[index].visible
             var goal: NSRect
-            switch target {
-            case .left:
-                goal = NSRect(x: area.minX, y: area.minY, width: (area.width / 2).rounded(), height: area.height)
-            case .right:
-                let width = (area.width / 2).rounded()
-                goal = NSRect(x: area.maxX - width, y: area.minY, width: width, height: area.height)
-            case .full:
-                goal = area
-            case .nextDisplay:
+            if let region = target.region {
+                goal = rect(for: region, in: area)
+            } else {
                 guard screens.count > 1 else { return }
                 // Left to right, wrapping round; the window keeps its place and share of the screen.
                 let order = screens.indices.sorted { screens[$0].frame.minX < screens[$1].frame.minX }

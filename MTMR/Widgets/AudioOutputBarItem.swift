@@ -11,27 +11,54 @@
 //
 //  "tap": "list" (default) or "next" (step to the next output); a hold does
 //  the other. "showName" (default true) shows the device's name beside its icon.
+//  "design": "today" (default), "icon" or "volume": the key's and the panel's
+//  look (see the Design canvas, "Sound output designs"). "icon": just the icon;
+//  the panel lights the output in use and puts virtual devices last. "volume":
+//  the icon and a volume meter; the panel ends in a volume slider.
 //
 
 import AppKit
+import AudioToolbox
 import CoreAudio
 
 final class AudioOutputBarItem: CustomButtonTouchBarItem, TearDownable {
     enum TapAction: String { case list, next }
 
+    /// The look of the key and its panel (Design canvas, "Sound output designs").
+    enum Design: String, CaseIterable {
+        /// The device's icon and name; tiles with the kind as caption, IN USE marked.
+        case today
+        /// Just the icon; tiles of icon and name, the one in use lit, virtual devices last and dimmed.
+        case icon
+        /// The icon and a small volume meter; the panel ends in a volume slider.
+        case volume
+    }
+
     private let showName: Bool
+    private let design: Design
     private let closeSide: Align
     private var watcher: AudioOutputs.Watcher?
+    private var volumeWatcher: AudioOutputs.VolumeWatcher?
+    /// The open panel's slider, kept in step with the volume.
+    private weak var panelSlider: NSSlider?
 
-    init(identifier: NSTouchBarItem.Identifier, tap: TapAction, showName: Bool, closeSide: Align) {
+    init(identifier: NSTouchBarItem.Identifier, tap: TapAction, showName: Bool, design: Design = .today, closeSide: Align) {
         self.showName = showName
+        self.design = design
         self.closeSide = closeSide
         super.init(identifier: identifier, title: "")
         let list = { [weak self] in self?.openList() ?? () }
         let next = { AudioOutputs.selectNext() }
         actions.append(ItemAction(trigger: .singleTap, tap == .list ? list : next))
         actions.append(ItemAction(trigger: .longTap, tap == .list ? next : list))
-        watcher = AudioOutputs.Watcher { [weak self] in self?.refresh() }
+        watcher = AudioOutputs.Watcher { [weak self] in
+            self?.volumeWatcher?.follow(AudioOutputs.currentID)
+            self?.refresh()
+        }
+        if design == .volume {
+            volumeWatcher = AudioOutputs.VolumeWatcher { [weak self] in self?.volumeChanged() }
+            volumeWatcher?.follow(AudioOutputs.currentID)
+        }
         refresh()
     }
 
@@ -42,6 +69,8 @@ final class AudioOutputBarItem: CustomButtonTouchBarItem, TearDownable {
     func tearDown() {
         watcher?.stop()
         watcher = nil
+        volumeWatcher?.stop()
+        volumeWatcher = nil
     }
 
     override var style: ItemStyle {
@@ -51,18 +80,122 @@ final class AudioOutputBarItem: CustomButtonTouchBarItem, TearDownable {
     private func refresh() {
         let current = AudioOutputs.current
         if style.symbol == nil { image = stripeSymbol(current?.symbol ?? "speaker.wave.2") }
-        attributedTitle = showName && current != nil
-            ? ChoiceBar.title(current!.name, maxWidth: theme.choices.maxTextWidth) : NSAttributedString()
+        switch design {
+        case .today:
+            attributedTitle = showName && current != nil
+                ? ChoiceBar.title(current!.name, maxWidth: theme.choices.maxTextWidth) : NSAttributedString()
+        case .icon:
+            attributedTitle = NSAttributedString()
+        case .volume:
+            attributedTitle = AudioOutputBarItem.meterTitle(CGFloat(VolumeViewController.getInputGain()))
+        }
+    }
+
+    private func volumeChanged() {
+        let level = VolumeViewController.getInputGain()
+        attributedTitle = AudioOutputBarItem.meterTitle(CGFloat(level))
+        // A drag's own changes come back equal, so only outside changes (the volume keys) move it.
+        if let slider = panelSlider, abs(slider.floatValue - level * 100) > 0.5 { slider.floatValue = level * 100 }
+    }
+
+    /// A short level meter as the key's title, after the icon.
+    private static func meterTitle(_ fraction: CGFloat) -> NSAttributedString {
+        let size = NSSize(width: 28, height: 3)
+        let image = NSImage(size: size, flipped: false) { rect in
+            let radius = rect.height / 2
+            NSColor(white: 1, alpha: 0.18).setFill()
+            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+            let level = min(max(fraction, 0), 1)
+            guard level > 0 else { return true }
+            NSColor.white.setFill()
+            let filled = NSRect(x: 0, y: 0, width: max(rect.height, rect.width * level), height: rect.height)
+            NSBezierPath(roundedRect: filled, xRadius: radius, yRadius: radius).fill()
+            return true
+        }
+        let attachment = NSTextAttachment()
+        attachment.image = image
+        attachment.bounds = NSRect(x: 0, y: 3, width: size.width, height: size.height)
+        return NSAttributedString(attachment: attachment)
     }
 
     private func openList() {
         let current = AudioOutputs.currentID
-        let choices = AudioOutputs.all().map { device in
-            ChoiceBar.Choice(caption: device.kindName, value: ChoiceBar.text(device.name),
-                             mark: device.id == current ? "In use" : nil,
-                             action: { AudioOutputs.select(device.id) })
+        switch design {
+        case .today:
+            let choices = AudioOutputs.all().map { device in
+                ChoiceBar.Choice(caption: device.kindName, value: ChoiceBar.text(device.name),
+                                 mark: device.id == current ? "In use" : nil,
+                                 action: { AudioOutputs.select(device.id) })
+            }
+            ChoiceBar(choices: choices, closeSide: closeSide).open()
+        case .icon, .volume:
+            // The one in use first, then the rest; virtual devices last, after a divider, faded.
+            let all = AudioOutputs.all()
+            let real = all.filter { !$0.isVirtual }, virtual = all.filter(\.isVirtual)
+            let ordered = real.filter { $0.id == current } + real.filter { $0.id != current }
+                + virtual.filter { $0.id == current } + virtual.filter { $0.id != current }
+            var firstVirtual = true
+            let choices: [ChoiceBar.Choice] = ordered.map { device in
+                var choice: ChoiceBar.Choice
+                if design == .icon {
+                    choice = ChoiceBar.Choice(caption: "", value: ChoiceBar.control(device.isVirtual ? "waveform" : device.symbol,
+                                                                                        AudioOutputBarItem.fitted(device.name)),
+                                              action: { AudioOutputs.select(device.id) })
+                    choice.lit = device.id == current
+                } else {
+                    choice = ChoiceBar.Choice(caption: device.kindName, value: ChoiceBar.text(device.name),
+                                              mark: device.id == current ? "In use" : nil,
+                                              action: { AudioOutputs.select(device.id) })
+                }
+                if device.isVirtual {
+                    choice.dimmed = device.id != current
+                    choice.dividerBefore = firstVirtual && !real.isEmpty
+                    firstVirtual = false
+                }
+                return choice
+            }
+            ChoiceBar(choices: choices, closeSide: closeSide, end: design == .volume ? volumeTile() : nil).open()
         }
-        ChoiceBar(choices: choices, closeSide: closeSide).open()
+    }
+
+    /// A name cut short to the panels' longest value.
+    private static func fitted(_ name: String) -> String {
+        ChoiceBar.text(name).string
+    }
+
+    /// The volume of the device in use as a draggable slider on a tile, speaker icons at its ends.
+    private func volumeTile() -> NSView {
+        let slider = CustomSlider() // the Control Strip look (StripSliderCell)
+        slider.minValue = 0
+        slider.maxValue = 100
+        slider.floatValue = VolumeViewController.getInputGain() * 100
+        slider.target = self
+        slider.action = #selector(sliderMoved(_:))
+        slider.widthAnchor.constraint(equalToConstant: 150).isActive = true
+        panelSlider = slider
+        func icon(_ name: String) -> NSImageView {
+            let view = NSImageView(image: NSImage(systemSymbolName: name, accessibilityDescription: nil)?
+                .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 12, weight: .regular)) ?? NSImage())
+            view.contentTintColor = Theme.current.chrome.secondaryText
+            view.setContentHuggingPriority(.required, for: .horizontal)
+            return view
+        }
+        let row = NSStackView(views: [icon("speaker.fill"), slider, icon("speaker.wave.3.fill")])
+        row.orientation = .horizontal
+        row.spacing = 8
+        row.edgeInsets = NSEdgeInsets(top: 0, left: PanelTile.padding, bottom: 0, right: PanelTile.padding)
+        row.wantsLayer = true
+        row.layer?.backgroundColor = Theme.current.chrome.tileFill.cgColor
+        row.layer?.cornerRadius = Theme.current.chrome.tileRadius
+        row.heightAnchor.constraint(equalToConstant: ItemStyle.barHeight).isActive = true
+        row.setContentHuggingPriority(.required, for: .horizontal)
+        row.setContentCompressionResistancePriority(.required, for: .horizontal)
+        return row
+    }
+
+    @objc private func sliderMoved(_ sender: NSSlider) {
+        // As the volume slider does: 0 mutes, anything else unmutes.
+        _ = VolumeViewController.setInputGain(sender.floatValue / 100)
     }
 }
 
@@ -86,6 +219,11 @@ enum AudioOutputs {
             case kAudioDeviceTransportTypeVirtual, kAudioDeviceTransportTypeAggregate: return "Virtual"
             default: return "Output"
             }
+        }
+
+        /// A software device (a virtual or aggregate one), not a real speaker.
+        var isVirtual: Bool {
+            transport == kAudioDeviceTransportTypeVirtual || transport == kAudioDeviceTransportTypeAggregate
         }
 
         /// The SF Symbol for the kind of device, as Control Center pictures it.
@@ -179,6 +317,36 @@ enum AudioOutputs {
                 var address = AudioOutputs.address(selector)
                 AudioObjectRemovePropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, .main, listener)
             }
+        }
+    }
+
+    /// Calls back on the main thread when one device's volume changes; `follow` moves it to another device.
+    final class VolumeWatcher {
+        private let onChange: () -> Void
+        private var device = AudioObjectID(0)
+        private lazy var listener: AudioObjectPropertyListenerBlock = { [weak self] _, _ in self?.onChange() }
+        private static var address = AudioOutputs.address(kAudioHardwareServiceDeviceProperty_VirtualMainVolume,
+                                                          scope: kAudioDevicePropertyScopeOutput)
+
+        init(onChange: @escaping () -> Void) {
+            self.onChange = onChange
+        }
+
+        func follow(_ id: AudioObjectID) {
+            guard id != device else { return }
+            stop()
+            device = id
+            guard id != 0 else { return }
+            var address = VolumeWatcher.address
+            AudioObjectAddPropertyListenerBlock(id, &address, .main, listener)
+            onChange()
+        }
+
+        func stop() {
+            guard device != 0 else { return }
+            var address = VolumeWatcher.address
+            AudioObjectRemovePropertyListenerBlock(device, &address, .main, listener)
+            device = 0
         }
     }
 

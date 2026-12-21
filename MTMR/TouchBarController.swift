@@ -675,24 +675,26 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
             barItem = NightShiftBarItem(identifier: identifier)
         case .dnd:
             barItem = DnDBarItem(identifier: identifier)
-        case let .caffeinate(display, minutes):
-            barItem = CaffeinateBarItem(identifier: identifier, display: display, minutes: minutes)
+        case let .caffeinate(display, minutes, design):
+            barItem = CaffeinateBarItem(identifier: identifier, display: display, minutes: minutes, design: design,
+                                        closeSide: item.align == .left ? .left : .right)
         case let .timer(presets, stopwatch, design):
             // The lengths open across the bar with the back chevron at the item's end.
             barItem = TimerBarItem(identifier: identifier, presets: presets, stopwatch: stopwatch, design: design,
                                    closeSide: item.align == .left ? .left : .right)
-        case let .audioOutput(tap, showName):
-            barItem = AudioOutputBarItem(identifier: identifier, tap: tap, showName: showName,
+        case let .audioOutput(tap, showName, design):
+            barItem = AudioOutputBarItem(identifier: identifier, tap: tap, showName: showName, design: design,
                                          closeSide: item.align == .left ? .left : .right)
-        case let .disk(path, show, refreshInterval):
-            barItem = DiskBarItem(identifier: identifier, path: path, show: show, refreshInterval: refreshInterval)
+        case let .disk(path, show, design, refreshInterval):
+            barItem = DiskBarItem(identifier: identifier, path: path, show: show, design: design, refreshInterval: refreshInterval,
+                                  closeSide: item.align == .left ? .left : .right)
         case let .clipboard(count, paste, hand):
             barItem = ClipboardBarItem(identifier: identifier, count: count, paste: paste,
                                        closeSide: hand ?? (item.align == .left ? .left : .right))
-        case let .shortcut(name):
-            barItem = ShortcutBarItem(identifier: identifier, name: name)
-        case let .bluetooth(showLowest, refreshInterval):
-            barItem = BluetoothBarItem(identifier: identifier, showLowest: showLowest, refreshInterval: refreshInterval,
+        case let .shortcut(name, design, color):
+            barItem = ShortcutBarItem(identifier: identifier, name: name, design: design, color: color)
+        case let .bluetooth(showLowest, design, refreshInterval):
+            barItem = BluetoothBarItem(identifier: identifier, showLowest: showLowest, design: design, refreshInterval: refreshInterval,
                                        closeSide: item.align == .left ? .left : .right)
         case let .temperature(show, design, fahrenheit, refreshInterval):
             barItem = TemperatureBarItem(identifier: identifier, show: show, design: design, fahrenheit: fahrenheit,

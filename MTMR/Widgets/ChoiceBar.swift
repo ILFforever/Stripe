@@ -30,10 +30,22 @@ final class ChoiceBar: NSObject, NSTouchBarDelegate {
         var captionText: NSAttributedString?
         /// Drawn beside the value: a meter, a graph. Give it a width and a height.
         var accessory: NSView?
+        /// Leads the tile, before the caption and value: an icon in a ring. Give it a width and a height.
+        var leading: NSView?
         /// Read again each second while the panel shows (a running timer's time left).
         var live: (() -> NSAttributedString)?
         /// Nil: a readout, not a button.
         var action: (() -> Void)?
+        /// Run instead of `action` when the tile is held (half a second or more): pinning a copy.
+        var holdAction: (() -> Void)?
+        /// Filled with the accent color, like an active toggle: the one in effect.
+        var lit = false
+        /// Drawn faded: a lesser choice (a virtual output).
+        var dimmed = false
+        /// A divider before the tile, starting a group.
+        var dividerBefore = false
+        /// A picture shown alone and centered, in place of the caption and value (a window layout). Give it a width and a height.
+        var picture: NSView?
 
         init(caption: String, value: NSAttributedString, mark: String? = nil, markColor: NSColor? = nil,
              captionText: NSAttributedString? = nil, accessory: NSView? = nil, live: (() -> NSAttributedString)? = nil,
@@ -56,6 +68,8 @@ final class ChoiceBar: NSObject, NSTouchBarDelegate {
     private let closeSide: Align
     /// Readings on one plain strip, divided by lines, instead of tiles.
     private let strip: Bool
+    /// A control after the tiles, by the chevron (a volume slider). Not in the scroller, so it keeps its touches.
+    private let end: NSView?
     private let rowIdentifier = NSTouchBarItem.Identifier("com.ilfforever.stripe.choices." + UUID().uuidString)
     private var slab: NSView?
     /// Updates the live values each second while the panel shows.
@@ -63,14 +77,24 @@ final class ChoiceBar: NSObject, NSTouchBarDelegate {
 
     /// `closeSide`: the end of the bar the back chevron sits at (the opening key's side).
     /// `strip`: the choices as one plain line of readings ("CPU 52°  |  SSD 40°") rather than tiles.
-    init(choices: [Choice], closeSide: Align, strip: Bool = false) {
+    /// `end`: a control after the tiles and a divider, by the chevron.
+    init(choices: [Choice], closeSide: Align, strip: Bool = false, end: NSView? = nil) {
         self.choices = choices
         self.closeSide = closeSide
         self.strip = strip
+        self.end = end
     }
 
     /// Closes whichever panel is showing, as a tap on the empty rest does (debug "back").
     static func closeShown() { shown?.close() }
+
+    /// Taps the showing panel's `index`th tile (from 1), as a finger would (debug "choose N").
+    static func chooseShown(_ index: Int) {
+        guard let panel = shown, panel.choices.indices.contains(index - 1),
+              let action = panel.choices[index - 1].action else { return }
+        panel.close()
+        action()
+    }
 
     func open() {
         ChoiceBar.shown = self
@@ -100,10 +124,17 @@ final class ChoiceBar: NSObject, NSTouchBarDelegate {
     func touchBar(_: NSTouchBar, makeItemForIdentifier identifier: NSTouchBarItem.Identifier) -> NSTouchBarItem? {
         guard identifier == rowIdentifier else { return nil }
         let tiles = choices.map { choice in
-            ChoiceTile(choice, plain: strip) { [weak self] in
+            let tile = ChoiceTile(choice, plain: strip) { [weak self] in
                 self?.close()
                 choice.action?()
             }
+            if let hold = choice.holdAction {
+                tile.onHold = { [weak self] in
+                    self?.close()
+                    hold()
+                }
+            }
+            return tile
         }
         let liveTiles = zip(choices, tiles).compactMap { choice, tile in choice.live.map { (tile, $0) } }
         if !liveTiles.isEmpty {
@@ -114,7 +145,7 @@ final class ChoiceBar: NSObject, NSTouchBarDelegate {
         }
         var rowViews: [NSView] = []
         for (index, tile) in tiles.enumerated() {
-            if strip, index > 0 { rowViews.append(PanelDivider()) }
+            if index > 0, strip || choices[index].dividerBefore { rowViews.append(PanelDivider()) }
             rowViews.append(tile)
         }
         let row = NSStackView(views: rowViews)
@@ -146,7 +177,12 @@ final class ChoiceBar: NSObject, NSTouchBarDelegate {
         let divider = PanelDivider()
         let rest = DismissArea { [weak self] in self?.close() }
         // The tiles sit by the chevron, at the key's end of the bar.
-        let views: [NSView] = closeSide == .left ? [back, divider, scroller, rest] : [rest, scroller, divider, back]
+        var views: [NSView] = closeSide == .left ? [back, divider, scroller, rest] : [rest, scroller, divider, back]
+        if let end = end {
+            // Mirrors with the side: tiles | control | chevron, or chevron | control | tiles.
+            views.insert(contentsOf: closeSide == .left ? [end, PanelDivider()] : [PanelDivider(), end],
+                         at: 2)
+        }
         let stack = NSStackView(views: views)
         stack.orientation = .horizontal
         stack.distribution = .fill
@@ -250,14 +286,20 @@ private final class ChoiceTile: PanelPressView {
     private var valueLabel: NSTextField?
     private let tappable: Bool
     private let plain: Bool
+    private let lit: Bool
     private let onTap: () -> Void
+    /// Set by the panel when the choice has a hold action.
+    var onHold: (() -> Void)?
+    private var pressStart = Date.distantPast
 
     /// `plain`: no fill, the caption as a gray word beside the value (a strip's reading).
     init(_ choice: ChoiceBar.Choice, plain: Bool = false, onTap: @escaping () -> Void) {
-        tappable = choice.action != nil
+        tappable = choice.action != nil || choice.holdAction != nil
         self.plain = plain
+        lit = choice.lit
         self.onTap = onTap
         super.init(frame: .zero)
+        if choice.dimmed { alphaValue = 0.6 }
         let chrome = Theme.current.chrome
         if plain {
             let label = NSTextField(labelWithAttributedString: NSAttributedString(string: choice.caption, attributes: [
@@ -284,9 +326,28 @@ private final class ChoiceTile: PanelPressView {
             return
         }
 
+        // A picture alone, centered, with a little room each side (a window layout).
+        if let picture = choice.picture {
+            picture.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(picture)
+            NSLayoutConstraint.activate([
+                heightAnchor.constraint(equalToConstant: ItemStyle.barHeight),
+                widthAnchor.constraint(greaterThanOrEqualTo: picture.widthAnchor, constant: 10),
+                widthAnchor.constraint(greaterThanOrEqualToConstant: 40),
+                picture.centerXAnchor.constraint(equalTo: centerXAnchor),
+                picture.centerYAnchor.constraint(equalTo: centerYAnchor),
+            ])
+            let snug = widthAnchor.constraint(equalTo: picture.widthAnchor, constant: 10)
+            snug.priority = .defaultHigh
+            snug.isActive = true
+            setContentHuggingPriority(.required, for: .horizontal)
+            setContentCompressionResistancePriority(.required, for: .horizontal)
+            return
+        }
+
         let caption = PanelTile.caption()
         let captionText = NSMutableAttributedString(string: choice.caption.uppercased(), attributes: [
-            .font: caption.font!, .foregroundColor: chrome.captionText,
+            .font: caption.font!, .foregroundColor: choice.lit ? NSColor(white: 1, alpha: 0.75) : chrome.captionText,
         ])
         if let mark = choice.mark {
             captionText.append(NSAttributedString(string: (choice.caption.isEmpty ? "" : " · ") + mark.uppercased(), attributes: [
@@ -309,16 +370,23 @@ private final class ChoiceTile: PanelPressView {
             line.spacing = 8
             valueLine = line
         }
-        let stack = NSStackView(views: [caption, valueLine])
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 1
+        let texts = NSStackView(views: [caption, valueLine])
+        texts.orientation = .vertical
+        texts.alignment = .leading
+        texts.spacing = 1
+        var stack = texts
+        if let lead = choice.leading {
+            stack = NSStackView(views: [lead, texts])
+            stack.orientation = .horizontal
+            stack.alignment = .centerY
+            stack.spacing = 6
+        }
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
         NSLayoutConstraint.activate([
             heightAnchor.constraint(equalToConstant: ItemStyle.barHeight),
-            widthAnchor.constraint(greaterThanOrEqualToConstant: 84),
-            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: PanelTile.padding),
+            widthAnchor.constraint(greaterThanOrEqualToConstant: choice.leading == nil ? 84 : 0),
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: choice.leading == nil ? PanelTile.padding : 4),
             stack.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
         let trailing = stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -PanelTile.padding)
@@ -335,7 +403,10 @@ private final class ChoiceTile: PanelPressView {
     override func draw(_: NSRect) {
         let chrome = Theme.current.chrome
         if plain, !pressed { return }
-        (pressed ? NSColor(white: 1, alpha: 0.22) : chrome.tileFill).setFill()
+        let accent = Theme.current.choices.current
+        let fill = lit ? (pressed ? accent.blended(withFraction: 0.2, of: .white) ?? accent : accent)
+            : (pressed ? NSColor(white: 1, alpha: 0.22) : chrome.tileFill)
+        fill.setFill()
         NSBezierPath(roundedRect: bounds, xRadius: chrome.tileRadius, yRadius: chrome.tileRadius).fill()
     }
 
@@ -343,9 +414,14 @@ private final class ChoiceTile: PanelPressView {
         valueLabel?.attributedStringValue = value
     }
 
-    override func pressBegan(at _: NSPoint) -> Bool { tappable }
+    override func pressBegan(at _: NSPoint) -> Bool {
+        pressStart = Date()
+        return tappable
+    }
 
-    override func released(at _: NSPoint) { onTap() }
+    override func released(at _: NSPoint) {
+        if let onHold = onHold, Date().timeIntervalSince(pressStart) >= 0.5 { onHold() } else { onTap() }
+    }
 }
 
 /// A thin level meter for a panel tile: a track and a fill in `color`.

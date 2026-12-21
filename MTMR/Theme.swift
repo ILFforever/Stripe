@@ -219,6 +219,12 @@ enum StripeKeys {
         }
         // An icon stands in for MTMR's "del" and "☕️", the built-in one or the preset's.
         if ["delete", "sleep", "displaySleep"].contains(type), definition.additionalParameters[.title] == nil { button.title = "" }
+        // The Shortcut's Color design: a standard key in its color, the name in semibold.
+        if case .shortcut(_, design: .color, _) = definition.type {
+            style.fontWeight = style.fontWeight ?? .semibold
+            style.iconColor = style.iconColor ?? .white // solid, as template symbols draw dimmed on a color
+            if style.cornerRadius == nil { style.cornerRadius = standardRadius }
+        }
         if type == "escape" || type == "group" || pillTypes.contains(type) {
             style.fontWeight = style.fontWeight ?? .medium
         }

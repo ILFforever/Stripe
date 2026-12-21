@@ -98,7 +98,7 @@ private enum ScreenshotKeys: String, CodingKey {
 }
 
 private enum WindowSnapKeys: String, CodingKey {
-    case to
+    case to, align
 }
 
 class SupportedTypesHolder {
@@ -286,17 +286,26 @@ class SupportedTypesHolder {
             )
         },
 
-        // Moves the front window (WindowSnap): "to" is "left" (default),
-        // "right", "full" or "nextDisplay".
+        // Moves the front window (WindowSnap): "to" is any WindowSnap.Target
+        // ("left", the default, "right", "full", "nextDisplay", "leftThird",
+        // "topLeft", "center"…), or "choose" for a panel of every layout.
         "windowSnap": { decoder in
             let c = try? decoder.container(keyedBy: WindowSnapKeys.self)
-            let target = ((try? c?.decodeIfPresent(String.self, forKey: .to)) ?? nil).flatMap(WindowSnap.Target.init) ?? .left
-            let symbol = NSImage(systemSymbolName: target.symbol, accessibilityDescription: target.name)?
+            let to = (try? c?.decodeIfPresent(String.self, forKey: .to)) ?? nil
+            let target = to.flatMap(WindowSnap.Target.init) ?? .left
+            let choose = to == "choose"
+            // The panel opens from the key's end of the bar.
+            let align = ((try? c?.decodeIfPresent(Align.self, forKey: .align)) ?? nil) ?? .center
+            let symbolName = choose ? WindowSnap.chooserSymbol : target.symbol
+            let symbol = NSImage(systemSymbolName: symbolName, accessibilityDescription: choose ? "Window Layouts" : target.name)?
                 .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 16, weight: .regular))
             symbol?.isTemplate = true
+            let run: () -> Void = choose
+                ? { WindowLayouts.open(closeSide: align == .left ? .left : .right) }
+                : { WindowSnap.snap(target) }
             return (
                 item: .staticButton(title: ""),
-                actions: [Action(trigger: .singleTap, value: .custom(closure: { WindowSnap.snap(target) }))],
+                actions: [Action(trigger: .singleTap, value: .custom(closure: run))],
                 legacyAction: .none,
                 legacyLongAction: .none,
                 parameters: symbol.map { [.image: .image(source: $0)] } ?? [:]
@@ -391,14 +400,15 @@ enum ItemType: Decodable {
     case swipe(direction: String, fingers: Int, minOffset: Float, sourceApple: SourceProtocol?, sourceBash: SourceProtocol?)
     case upnext(from: Double, to: Double, maxToShow: Int, autoResize: Bool)
     case claude(options: ClaudeOptions)
-    case caffeinate(display: Bool, minutes: Double?)
+    case caffeinate(display: Bool, minutes: Double?, design: CaffeinateBarItem.Design)
     case timer(presets: [Double], stopwatch: Bool, design: TimerBarItem.Design)
-    case audioOutput(tap: AudioOutputBarItem.TapAction, showName: Bool)
-    case disk(path: String, show: DiskBarItem.Show, refreshInterval: Double)
+    case audioOutput(tap: AudioOutputBarItem.TapAction, showName: Bool, design: AudioOutputBarItem.Design)
+    case disk(path: String, show: DiskBarItem.Show, design: DiskBarItem.Design, refreshInterval: Double)
     /// `hand`: the end of the bar the choice row opens from; nil follows the key's position.
     case clipboard(count: Int, paste: Bool, hand: Align?)
-    case shortcut(name: String)
-    case bluetooth(showLowest: Bool, refreshInterval: Double)
+    /// `color`: the key's fill in the Color design (nil: the default purple).
+    case shortcut(name: String, design: ShortcutBarItem.Design, color: NSColor?)
+    case bluetooth(showLowest: Bool, design: BluetoothBarItem.Design, refreshInterval: Double)
     case temperature(show: TemperatureBarItem.Show, design: TemperatureBarItem.Design, fahrenheit: Bool, refreshInterval: Double)
 
     private enum CodingKeys: String, CodingKey {
@@ -448,6 +458,7 @@ enum ItemType: Decodable {
         case path, show
         case count, paste, hand
         case name
+        case color
         case showLowest
     }
 
@@ -682,7 +693,8 @@ enum ItemType: Decodable {
         case .caffeinate:
             let display = try container.decodeIfPresent(Bool.self, forKey: .display) ?? true
             let minutes = try ItemType.number(container, .minutes).flatMap { $0 > 0 ? $0 : nil }
-            self = .caffeinate(display: display, minutes: minutes)
+            self = .caffeinate(display: display, minutes: minutes,
+                               design: try container.decodeIfPresent(String.self, forKey: .design).flatMap(CaffeinateBarItem.Design.init) ?? .today)
 
         case .timer:
             // Minutes, as numbers or a list in text ("5, 10, 25").
@@ -697,12 +709,14 @@ enum ItemType: Decodable {
 
         case .audioOutput:
             let tap = try container.decodeIfPresent(String.self, forKey: .tap).flatMap(AudioOutputBarItem.TapAction.init) ?? .list
-            self = .audioOutput(tap: tap, showName: try container.decodeIfPresent(Bool.self, forKey: .showName) ?? true)
+            self = .audioOutput(tap: tap, showName: try container.decodeIfPresent(Bool.self, forKey: .showName) ?? true,
+                                design: try container.decodeIfPresent(String.self, forKey: .design).flatMap(AudioOutputBarItem.Design.init) ?? .today)
 
         case .disk:
             let path = try container.decodeIfPresent(String.self, forKey: .path).flatMap { $0.isEmpty ? nil : $0 } ?? "/"
             let show = try container.decodeIfPresent(String.self, forKey: .show).flatMap(DiskBarItem.Show.init) ?? .free
-            self = .disk(path: path, show: show, refreshInterval: try ItemType.number(container, .refreshInterval) ?? 60)
+            let design = try container.decodeIfPresent(String.self, forKey: .design).flatMap(DiskBarItem.Design.init) ?? .bar
+            self = .disk(path: path, show: show, design: design, refreshInterval: try ItemType.number(container, .refreshInterval) ?? 60)
 
         case .clipboard:
             let count = Int(try ItemType.number(container, .count) ?? 8)
@@ -711,10 +725,13 @@ enum ItemType: Decodable {
 
         case .shortcut:
             let name = try container.decodeIfPresent(String.self, forKey: .name) ?? ""
-            self = .shortcut(name: name.trimmingCharacters(in: .whitespacesAndNewlines))
+            self = .shortcut(name: name.trimmingCharacters(in: .whitespacesAndNewlines),
+                             design: try container.decodeIfPresent(String.self, forKey: .design).flatMap(ShortcutBarItem.Design.init) ?? .today,
+                             color: try container.decodeIfPresent(String.self, forKey: .color)?.namedOrHexColor)
 
         case .bluetooth:
             self = .bluetooth(showLowest: try container.decodeIfPresent(Bool.self, forKey: .showLowest) ?? true,
+                              design: try container.decodeIfPresent(String.self, forKey: .design).flatMap(BluetoothBarItem.Design.init) ?? .today,
                               refreshInterval: try ItemType.number(container, .refreshInterval) ?? 300)
 
         case .temperature:

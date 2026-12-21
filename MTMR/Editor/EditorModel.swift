@@ -677,6 +677,7 @@ struct ItemTypeInfo {
         case "bluetooth": return ("headphones", "Built in, the device lowest on battery")
         case "temperature": return ("thermometer.medium", nil)
         case "windowSnap": return ("rectangle.lefthalf.inset.filled", "Built in, follows where it moves the window")
+        case "shortcut": return design == "color" ? (ShortcutBarItem.defaultSymbol, nil) : nil
         case "claude": return (ItemGlyph.claude, "Built in, Claude's mascot, animated")
         case "dnd": return ("moon", "Built in, filled while on")
         case "caffeinate": return ("cup.and.saucer", "Built in, filled while on")
@@ -811,7 +812,11 @@ enum ItemCatalog {
         ItemTypeInfo(type: "shortcut", name: "Shortcut", symbol: "square.stack.3d.up.fill", category: "Buttons",
                      defaults: ["name": .string("")],
                      fields: [FieldSpec(path: "name", label: "Shortcut", kind: .text(placeholder: "Name in the Shortcuts app"),
-                                        help: "The key shows this name unless it has a title")]),
+                                        help: "The key shows this name unless it has a title"),
+                              FieldSpec(path: "design", label: "Design", kind: .choice(["today", "color"]),
+                                        help: "Today: a pill, lit while it runs · Color: a key in its color with its icon, a spinner while it runs"),
+                              FieldSpec(path: "color", label: "Color", kind: .text(placeholder: "#5E5CE6"),
+                                        help: "For the Color design: a hex color or a name like purple")]),
         ItemTypeInfo(type: "appleScriptTitledButton", name: "AppleScript", symbol: "applescript", category: "Buttons",
                      defaults: ["source": .object(["inline": .string("return \"Hello\"")]), "refreshInterval": .number(30)],
                      fields: [FieldSpec(path: "source.inline", label: "AppleScript (result becomes the title)", kind: .multiline),
@@ -832,14 +837,18 @@ enum ItemCatalog {
         ItemTypeInfo(type: templatePrefix + "windowSnapping", name: "Window Snapping", symbol: "rectangle.split.2x1",
                      category: "Keys", defaults: [:], fields: [],
                      template: ["type": .string("cluster"), "dividers": .bool(true), "itemWidth": .number(44), "cornerRadius": .number(8),
-                                "items": .array(WindowSnap.Target.allCases.map {
+                                "items": .array(WindowSnap.Target.basic.map {
                                     .object(["type": .string("windowSnap"), "to": .string($0.rawValue)])
                                 })]),
+        // One key that opens a panel of every layout.
+        ItemTypeInfo(type: templatePrefix + "windowLayouts", name: "Window Layouts", symbol: "rectangle.split.2x1",
+                     category: "Keys", defaults: [:], fields: [],
+                     template: ["type": .string("windowSnap"), "to": .string("choose")]),
         ItemTypeInfo(type: "windowSnap", name: "Window Snap", symbol: "rectangle.lefthalf.inset.filled", category: "Keys",
                      defaults: ["to": .string("left")],
                      fields: [FieldSpec(path: "to", label: "Moves the front window to",
-                                        kind: .segments(WindowSnap.Target.allCases.map { ($0.rawValue, $0.name) }, fallback: "left"),
-                                        help: "Needs the Accessibility permission")]),
+                                        kind: .choice(WindowSnap.Target.layouts.map(\.rawValue) + ["choose"]),
+                                        help: "Halves, thirds, quarters, full, center or the next display; choose opens a panel of them all. Needs the Accessibility permission")]),
 
         // Media
         // The ready-made groups first, then each key on its own.
@@ -855,10 +864,14 @@ enum ItemCatalog {
         simple("volumeUp", "Volume Up", "speaker.wave.3", "Media"),
         simple("mute", "Mute", "speaker.slash", "Media"),
         ItemTypeInfo(type: "audioOutput", name: "Sound Output", symbol: "hifispeaker", category: "Media", defaults: [:],
-                     fields: [FieldSpec(path: "tap", label: "Tap",
+                     fields: [FieldSpec(path: "design", label: "Design",
+                                        kind: .choice(["today", "icon", "volume"]),
+                                        help: "Today: icon and name · Icon: just the icon, the output in use lit · Volume: icon and level, the panel ends in a volume slider"),
+                              FieldSpec(path: "tap", label: "Tap",
                                         kind: .segments([("list", "List outputs"), ("next", "Next output")], fallback: "list"),
                                         help: "Hold does the other"),
-                              FieldSpec(path: "showName", label: "Show the device's name", kind: .toggle(default: true))]),
+                              FieldSpec(path: "showName", label: "Show the device's name", kind: .toggle(default: true),
+                                        help: "For the Today design")]),
         ItemTypeInfo(type: "music", name: "Now Playing", symbol: "music.note", category: "Media", defaults: [:],
                      fields: [FieldSpec(path: "refreshInterval", label: "Refresh every (s)", kind: .number(placeholder: "5")),
                               FieldSpec(path: "disableMarquee", label: "Disable scrolling text", kind: .toggle(default: false)),
@@ -876,7 +889,9 @@ enum ItemCatalog {
                      fields: [FieldSpec(path: "refreshInterval", label: "Refresh every (s)", kind: .number(placeholder: "2"))]),
         ItemTypeInfo(type: "performance", name: "CPU + GPU", symbol: "cpu", category: "Status", defaults: [:], fields: []),
         ItemTypeInfo(type: "disk", name: "Disk Space", symbol: "internaldrive", category: "Status", defaults: [:],
-                     fields: [FieldSpec(path: "show", label: "Show",
+                     fields: [FieldSpec(path: "design", label: "Design", kind: .choice(["bar", "ring"]),
+                                        help: "Bar: the free space over a capacity bar · Ring: a ring that fills as the disk fills"),
+                              FieldSpec(path: "show", label: "Show",
                                         kind: .segments([("free", "Free"), ("used", "Used")], fallback: "free")),
                               FieldSpec(path: "path", label: "Disk", kind: .text(placeholder: "/"),
                                         help: "Any folder on it; the startup disk when empty"),
@@ -905,7 +920,9 @@ enum ItemCatalog {
                               FieldSpec(path: "tapToCycle", label: "Tap to show time remaining", kind: .toggle(default: true)),
                               FieldSpec(path: "lowThreshold", label: "Low battery warning at (%)", kind: .number(placeholder: "20"))]),
         ItemTypeInfo(type: "bluetooth", name: "Bluetooth Batteries", symbol: "headphones", category: "Status", defaults: [:],
-                     fields: [FieldSpec(path: "showLowest", label: "Show the lowest level on the key", kind: .toggle(default: true),
+                     fields: [FieldSpec(path: "design", label: "Design", kind: .choice(["today", "rings", "row", "bars", "charging"]),
+                                        help: "Today: icon and level · Rings: the icon in a ring filled to its level · Row: every device, a dot each · Bars: a level bar per battery · Charging: today, with a bolt while charging"),
+                              FieldSpec(path: "showLowest", label: "Show the lowest level on the key", kind: .toggle(default: true),
                                         help: "A tap lists every device's level"),
                               FieldSpec(path: "refreshInterval", label: "Refresh every (s)", kind: .number(placeholder: "300"))]),
         ItemTypeInfo(type: "weather", name: "Weather", symbol: "cloud.sun", category: "Status", defaults: [:],
@@ -948,10 +965,13 @@ enum ItemCatalog {
         // System
         simple("dnd", "Do Not Disturb", "moon.fill", "System"),
         ItemTypeInfo(type: "caffeinate", name: "Caffeinate", symbol: "cup.and.saucer.fill", category: "System", defaults: [:],
-                     fields: [FieldSpec(path: "display", label: "Keep the screen on", kind: .toggle(default: true),
+                     fields: [FieldSpec(path: "design", label: "Design",
+                                        kind: .segments([("today", "Cup"), ("timeLeft", "Time left"), ("choose", "Choose")], fallback: "today"),
+                                        help: "Cup: fills while on · Time left: shows and drains the time left · Choose: a tap picks how long, a hold stays on"),
+                              FieldSpec(path: "display", label: "Keep the screen on", kind: .toggle(default: true),
                                         help: "Off: only the Mac stays awake"),
                               FieldSpec(path: "minutes", label: "Turn off after", kind: .number(placeholder: "Never"),
-                                        help: "Minutes")]),
+                                        help: "Minutes; not used by Choose")]),
         simple("nightShift", "Night Shift", "sun.haze", "System"),
         simple("darkMode", "Dark Mode", "circle.lefthalf.filled", "System"),
         simple("inputsource", "Input Source", "globe", "System"),
