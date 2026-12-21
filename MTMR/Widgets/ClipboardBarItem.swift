@@ -30,7 +30,7 @@ final class ClipboardBarItem: CustomButtonTouchBarItem {
         self.closeSide = closeSide
         super.init(identifier: identifier, title: "")
         ClipboardHistory.shared.start()
-        image = stripeSymbol("doc.on.clipboard")
+        image = stripeSymbol("doc.on.clipboard", pointSize: 12.5)
         actions.append(ItemAction(trigger: .singleTap) { [weak self] in self?.openStrip() })
     }
 

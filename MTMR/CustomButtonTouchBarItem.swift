@@ -333,9 +333,11 @@ class CustomButtonTouchBarItem: NSCustomTouchBarItem, NSGestureRecognizerDelegat
     }
 
     /// An SF Symbol sized for a key, as Stripe's designs use them.
-    func stripeSymbol(_ name: String) -> NSImage? {
+    /// `pointSize`: smaller for tall symbols (doc.on.clipboard), so they sit
+    /// as large as their neighbours.
+    func stripeSymbol(_ name: String, pointSize: CGFloat = 16) -> NSImage? {
         let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
-            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 16, weight: .regular))
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: pointSize, weight: .regular))
         image?.isTemplate = true
         return image
     }
