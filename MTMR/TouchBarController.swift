@@ -681,9 +681,9 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
                                          closeSide: item.align == .left ? .left : .right)
         case let .disk(path, show, refreshInterval):
             barItem = DiskBarItem(identifier: identifier, path: path, show: show, refreshInterval: refreshInterval)
-        case let .clipboard(count, paste):
+        case let .clipboard(count, paste, hand):
             barItem = ClipboardBarItem(identifier: identifier, count: count, paste: paste,
-                                       closeSide: item.align == .left ? .left : .right)
+                                       closeSide: hand ?? (item.align == .left ? .left : .right))
         case let .shortcut(name):
             barItem = ShortcutBarItem(identifier: identifier, name: name)
         case let .bluetooth(showLowest, refreshInterval):

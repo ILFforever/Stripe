@@ -403,7 +403,8 @@ enum ItemType: Decodable {
     case timer(presets: [Double], stopwatch: Bool)
     case audioOutput(tap: AudioOutputBarItem.TapAction, showName: Bool)
     case disk(path: String, show: DiskBarItem.Show, refreshInterval: Double)
-    case clipboard(count: Int, paste: Bool)
+    /// `hand`: the end of the bar the choice row opens from; nil follows the key's position.
+    case clipboard(count: Int, paste: Bool, hand: Align?)
     case shortcut(name: String)
     case bluetooth(showLowest: Bool, refreshInterval: Double)
     case temperature(show: TemperatureBarItem.Show, fahrenheit: Bool, refreshInterval: Double)
@@ -453,7 +454,7 @@ enum ItemType: Decodable {
         case presets, stopwatch
         case tap, showName
         case path, show
-        case count, paste
+        case count, paste, hand
         case name
         case showLowest
     }
@@ -712,7 +713,8 @@ enum ItemType: Decodable {
 
         case .clipboard:
             let count = Int(try ItemType.number(container, .count) ?? 8)
-            self = .clipboard(count: min(max(count, 1), 20), paste: try container.decodeIfPresent(Bool.self, forKey: .paste) ?? true)
+            let hand = try container.decodeIfPresent(String.self, forKey: .hand).flatMap { ["left", "right"].contains($0) ? Align(rawValue: $0) : nil }
+            self = .clipboard(count: min(max(count, 1), 20), paste: try container.decodeIfPresent(Bool.self, forKey: .paste) ?? true, hand: hand)
 
         case .shortcut:
             let name = try container.decodeIfPresent(String.self, forKey: .name) ?? ""
