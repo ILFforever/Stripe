@@ -86,7 +86,9 @@ class AppleScriptTouchBarItem: CustomButtonTouchBarItem, TearDownable {
             return "error"
         }
         if output.descriptorType == typeAEList {
-            let arr = Array(1...output.numberOfItems).compactMap({ output.atIndex($0)!.stringValue ?? "" })
+            // (A range of 1...0 traps, so an empty list used to crash the app.)
+            let arr = output.numberOfItems < 1 ? []
+                : (1 ... output.numberOfItems).map { output.atIndex($0)?.stringValue ?? "" }
 
             if arr.count <= 0 {
                 return ""

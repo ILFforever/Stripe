@@ -63,7 +63,14 @@ final class NowPlaying {
         task.standardInput = Pipe() // kept open while Stripe runs
         task.standardError = FileHandle.nullDevice
         output.fileHandleForReading.readabilityHandler = { [weak self] handle in
-            guard let text = String(data: handle.availableData, encoding: .utf8), !text.isEmpty else { return }
+            let data = handle.availableData
+            // End of file (the helper exited): stop reading, or the handler is
+            // called again and again with nothing, spinning a thread at full speed.
+            guard !data.isEmpty else {
+                handle.readabilityHandler = nil
+                return
+            }
+            guard let text = String(data: data, encoding: .utf8), !text.isEmpty else { return }
             DispatchQueue.main.async { self?.received(text) }
         }
         task.terminationHandler = { [weak self] _ in
