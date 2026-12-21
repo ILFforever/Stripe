@@ -1728,7 +1728,9 @@ struct HapticsEditor: View {
                     Text("Release").tag("release")
                     Text("Off").tag("off")
                 }
-                .pickerStyle(.segmented).labelsHidden().fixedSize()
+                // A menu: four segments as wide as "Press and release" need over
+                // 500 points, which squeezed the inspector's labels into a column.
+                .pickerStyle(.menu).labelsHidden().fixedSize()
             }
             Group {
                 FieldRow(label: "Strength") {
