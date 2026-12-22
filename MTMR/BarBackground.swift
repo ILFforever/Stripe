@@ -233,10 +233,16 @@ final class BarBackgroundView: NSView {
         didSet { updateVideoPlayback() }
     }
 
+    /// Set while something covers this background (the main bar's, under a folder,
+    /// popover or panel, which has a background of its own): a video stops.
+    var isCovered = false {
+        didSet { if isCovered != oldValue { updateVideoPlayback() } }
+    }
+
     private var gradientLayer: CAGradientLayer?
     private var playerLayer: AVPlayerLayer?
     private var looper: AVPlayerLooper?
-    private var powerTimer: Timer?
+    private var powerTimer: RepeatingTimer?
 
     init(content: NSView) {
         super.init(frame: .zero)
@@ -253,6 +259,10 @@ final class BarBackgroundView: NSView {
 
     required init?(coder _: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    deinit {
+        activityObserver.map(NotificationCenter.default.removeObserver)
     }
 
     override func layout() {
@@ -303,8 +313,13 @@ final class BarBackgroundView: NSView {
             layer.insertSublayer(playerLayer, at: 0)
             self.playerLayer = playerLayer
             updateVideoPlayback()
-            powerTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
+            // Also stops the video while the displays sleep (the timer fires on waking,
+            // which plays it again): decoding it for a dark bar was wasted energy.
+            powerTimer = RepeatingTimer(interval: 30, tolerance: 5) { [weak self] in
                 self?.updateVideoPlayback()
+            }
+            activityObserver = NotificationCenter.default.addObserver(forName: BarActivity.didChange, object: nil, queue: .main) {
+                [weak self] _ in self?.updateVideoPlayback()
             }
         }
     }
@@ -312,12 +327,16 @@ final class BarBackgroundView: NSView {
     private func updateVideoPlayback() {
         guard let player = playerLayer?.player else { return }
         let onBattery = IOPSGetProvidingPowerSourceType(nil)?.takeUnretainedValue() as String? == kIOPSBatteryPowerValue
-        if pausesVideoOnBattery && onBattery { player.pause() } else { player.play() }
+        if (pausesVideoOnBattery && onBattery) || !BarActivity.shared.isAwake || isCovered { player.pause() } else { player.play() }
     }
+
+    private var activityObserver: NSObjectProtocol?
 
     private func stopVideo() {
         powerTimer?.invalidate()
         powerTimer = nil
+        activityObserver.map(NotificationCenter.default.removeObserver)
+        activityObserver = nil
         playerLayer?.player?.pause()
         playerLayer?.removeFromSuperlayer()
         playerLayer = nil

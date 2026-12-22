@@ -71,8 +71,11 @@ final class ConditionMonitor {
     }
 
     private var scripts: [String: ScriptState] = [:]
-    private var timer: Timer?
-    private var lastMinute = -1
+    /// Checks due scripts every second, only while there are any.
+    private var scriptTimer: RepeatingTimer?
+    /// Re-evaluates "time" windows on the minute. (One timer checking both every
+    /// second woke the app 60 times a minute with nothing to do.)
+    private var minuteTimer: RepeatingTimer?
     private let queue = DispatchQueue(label: "com.ilfforever.stripe.conditions", attributes: .concurrent)
 
     /// Called by the bar whenever conditions may have changed.
@@ -90,24 +93,19 @@ final class ConditionMonitor {
     }
 
     private func startTimerIfNeeded() {
-        guard timer == nil else { return }
-        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.tick() }
+        guard scriptTimer == nil else { return }
+        scriptTimer = RepeatingTimer(interval: 1, tolerance: 0.25) { [weak self] in self?.tick() }
     }
 
     func start() {
-        startTimerIfNeeded()
+        guard minuteTimer == nil else { return }
+        minuteTimer = RepeatingTimer(interval: 60, tolerance: 0.5, aligned: true) { [weak self] in self?.onChange?() }
     }
 
     private func tick() {
         let now = Date()
         for (script, state) in scripts where !state.running && now.timeIntervalSince(state.lastRun) >= state.every {
             run(script)
-        }
-        let minute = Calendar.current.component(.minute, from: now)
-        if minute != lastMinute {
-            let first = lastMinute == -1
-            lastMinute = minute
-            if !first { onChange?() } // re-evaluate "time" windows each minute
         }
     }
 
@@ -140,5 +138,7 @@ final class ConditionMonitor {
     /// Forget scripts from a previous preset.
     func reset() {
         scripts = [:]
+        scriptTimer?.invalidate()
+        scriptTimer = nil
     }
 }

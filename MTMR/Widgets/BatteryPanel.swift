@@ -87,6 +87,9 @@ final class BatteryPanelContent {
         preferred.priority = .init(500)
         preferred.isActive = true
         graph.heightAnchor.constraint(equalToConstant: 15).isActive = true
+        graph.setAccessibilityElement(true)
+        graph.setAccessibilityRole(.image)
+        graph.setAccessibilityLabel("Charge over the last \(options.graphHours) hours")
 
         var tiles: [NSView] = []
         for tile in BatteryPanelOptions.Tile.allCases where options.tiles.contains(tile) {
@@ -113,18 +116,7 @@ final class BatteryPanelContent {
         tiles.append(spacer)
         spacer.isHidden = appsTile != nil
 
-        let side = options.closeSide ?? .right
-        let back = PanelBackButton(pointing: side, action: onClose)
-        let divider = PanelDivider()
-        let views = side == .left ? [back, divider] + tiles : tiles + [divider, back]
-        let stack = NSStackView(views: views)
-        stack.orientation = .horizontal
-        // Spare room goes to the one view that stretches, so the back button stays at the end.
-        stack.distribution = .fill
-        stack.spacing = 6
-        stack.setCustomSpacing(4, after: side == .left ? back : divider)
-        stack.edgeInsets = NSEdgeInsets(top: 0, left: 4, bottom: 0, right: 4)
-        stack.setHuggingPriority(.init(1), for: .horizontal)
+        let stack = PanelRow(tiles, back: options.closeSide ?? .right, backGap: 4, onClose: onClose)
         row = stack
         let slab = PanelSlab(content: stack)
         slab.onLayout = { [weak self] in self?.fitTiles() }
@@ -219,19 +211,7 @@ final class BatteryPanelContent {
         // As many apps as fit, heaviest first.
         var room = appsRoom
         for app in top {
-            let entry = NSStackView()
-            entry.orientation = .horizontal
-            entry.spacing = 4
-            if let icon = app.icon {
-                let image = NSImageView(image: icon)
-                image.imageScaling = .scaleProportionallyUpOrDown
-                image.widthAnchor.constraint(equalToConstant: 14).isActive = true
-                image.heightAnchor.constraint(equalToConstant: 14).isActive = true
-                entry.addArrangedSubview(image)
-            }
-            let value = PanelTile.value()
-            value.attributedStringValue = PanelTile.text([(BatteryPanel.watts(app.watts), true)])
-            entry.addArrangedSubview(value)
+            let entry = PanelTile.appEntry(icon: app.icon, name: app.name, figure: BatteryPanel.watts(app.watts))
             let width = entry.fittingSize.width + (appsRow.arrangedSubviews.isEmpty ? 0 : appsRow.spacing)
             guard width <= room else { break }
             room -= width
@@ -265,14 +245,12 @@ final class BatteryPanelContent {
 }
 
 /// Shows the panel on the bar in place of the main bar, and keeps it up to date.
-final class BatteryPanel: NSObject, NSTouchBarDelegate {
+final class BatteryPanel: BarPanel {
     static let shared = BatteryPanel()
 
-    private let identifier = NSTouchBarItem.Identifier("com.ilfforever.stripe.batteryPanel")
     private var content: BatteryPanelContent?
-    private var timer: Timer?
 
-    var isOpen: Bool { timer != nil }
+    private init() { super.init(name: "batteryPanel") }
 
     func open(options: BatteryPanelOptions = BatteryPanelOptions()) {
         guard !isOpen else { return }
@@ -281,265 +259,16 @@ final class BatteryPanel: NSObject, NSTouchBarDelegate {
         let content = BatteryPanelContent(options: options) { [weak self] in self?.close() }
         self.content = content
         content.refresh()
-        content.view.alphaValue = 0
-        TouchBarController.shared.showSubBar(identifiers: [identifier], delegate: self)
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.2
-            content.view.animator().alphaValue = 1
-        }
-        timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.refresh() }
+        present(content.view, refreshingEvery: 2, tolerance: 0.3)
     }
 
-    /// Fades the panel out, then brings back the main bar.
-    func close() {
-        guard isOpen, let view = content?.view else { return }
-        timer?.invalidate()
-        timer = nil
-        NSAnimationContext.runAnimationGroup({ context in
-            context.duration = 0.15
-            view.animator().alphaValue = 0
-        }, completionHandler: { [weak self] in
-            // Unless it was reopened while fading out.
-            guard let self = self, self.content?.view === view, !self.isOpen else { return }
-            self.content = nil
-            TouchBarController.shared.restoreMainBar()
-        })
-    }
-
-    private func stop() {
-        timer?.invalidate()
-        timer = nil
-        content = nil
-    }
-
-    private func refresh() {
-        // Something else (a preset reload) took the bar back.
-        if isOpen, TouchBarController.shared.subBarOwner !== self {
-            stop()
-            return
-        }
-        content?.refresh()
-    }
-
-    func touchBar(_: NSTouchBar, makeItemForIdentifier identifier: NSTouchBarItem.Identifier) -> NSTouchBarItem? {
-        guard identifier == self.identifier, let content = content else { return nil }
-        let item = NSCustomTouchBarItem(identifier: identifier)
-        item.view = content.view
-        return item
-    }
+    override func refresh() { content?.refresh() }
+    override func closed() { content = nil }
 
     /// "12.8 W", or "90 mW" below a watt.
     static func watts(_ value: Double) -> String {
         if value >= 1 { return String(format: "%.1f W", value) }
         return String(format: "%.0f mW", max(value * 1000, 1))
-    }
-}
-
-/// Empty room that stretches, standing in for the top-apps tile when it's off.
-final class PanelSpacer: NSView {
-    init() {
-        super.init(frame: .zero)
-        setContentHuggingPriority(.init(1), for: .horizontal)
-        heightAnchor.constraint(equalToConstant: ItemStyle.barHeight).isActive = true
-    }
-
-    required init?(coder _: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-}
-
-/// The raised background a panel sits on, spanning the bar, so the panel reads
-/// as a layer over the main bar.
-final class PanelSlab: NSView {
-    init(content: NSView) {
-        super.init(frame: .zero)
-        wantsLayer = true
-        layer?.backgroundColor = NSColor(white: 1, alpha: 0.07).cgColor
-        layer?.cornerRadius = 8
-        content.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(content)
-        NSLayoutConstraint.activate([
-            heightAnchor.constraint(equalToConstant: ItemStyle.barHeight),
-            content.leadingAnchor.constraint(equalTo: leadingAnchor),
-            content.trailingAnchor.constraint(equalTo: trailingAnchor),
-            content.topAnchor.constraint(equalTo: topAnchor),
-            content.bottomAnchor.constraint(equalTo: bottomAnchor),
-        ])
-        // Take the bar's full width.
-        setContentHuggingPriority(.init(1), for: .horizontal)
-    }
-
-    /// Pinned to the width the bar gives the panel, so its edges and the back
-    /// button stay put as the tiles' contents change.
-    override func viewDidMoveToSuperview() {
-        super.viewDidMoveToSuperview()
-        fullWidth?.isActive = false
-        fullWidth = superview.map { widthAnchor.constraint(equalTo: $0.widthAnchor) }
-        fullWidth?.isActive = true
-    }
-
-    private var fullWidth: NSLayoutConstraint?
-
-    /// Called after each layout, e.g. to drop tiles that no longer fit.
-    var onLayout: (() -> Void)?
-
-    override func layout() {
-        super.layout()
-        onLayout?()
-    }
-
-    required init?(coder _: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-}
-
-/// The thin vertical line between a panel's back button and its tiles.
-final class PanelDivider: NSView {
-    override var intrinsicContentSize: NSSize { NSSize(width: 1, height: 18) }
-
-    override func draw(_: NSRect) {
-        NSColor(white: 1, alpha: 0.25).setFill()
-        bounds.fill()
-    }
-}
-
-/// A chevron pointing toward the bar's edge that closes the panel. Pressing it
-/// behaves like a key: a rounded highlight fades in, the chevron nudges toward
-/// the edge, and there's a haptic click. It closes when the finger lifts
-/// inside it; sliding off cancels.
-final class PanelBackButton: NSView {
-    private let symbol: String
-    /// Which way the chevron nudges while pressed: toward the bar's edge.
-    private let nudge: CGFloat
-    private let onTap: () -> Void
-    private var pressed = false {
-        didSet {
-            guard pressed != oldValue else { return }
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = pressed ? 0.08 : 0.2
-                context.allowsImplicitAnimation = true
-                layer?.backgroundColor = NSColor(white: 1, alpha: pressed ? 0.22 : 0).cgColor
-            }
-            needsDisplay = true
-        }
-    }
-
-    init(pointing side: Align, action: @escaping () -> Void) {
-        symbol = side == .left ? "chevron.left" : "chevron.right"
-        nudge = side == .left ? -2 : 2
-        onTap = action
-        super.init(frame: .zero)
-        wantsLayer = true
-        layer?.cornerRadius = 7
-        // Tracks the whole press (down, moves, up), not just the tap, so the
-        // highlight shows as soon as a finger lands.
-        let press = NSPressGestureRecognizer(target: self, action: #selector(handlePress(_:)))
-        press.minimumPressDuration = 0
-        press.allowableMovement = .greatestFiniteMagnitude
-        press.allowedTouchTypes = .direct
-        addGestureRecognizer(press)
-    }
-
-    required init?(coder _: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    override var intrinsicContentSize: NSSize { NSSize(width: 34, height: ItemStyle.barHeight) }
-
-    override func draw(_: NSRect) {
-        let config = NSImage.SymbolConfiguration(pointSize: 15, weight: .semibold)
-            .applying(NSImage.SymbolConfiguration(paletteColors: [NSColor(white: 1, alpha: 0.9)]))
-        guard let glyph = NSImage(systemSymbolName: symbol, accessibilityDescription: "Back")?
-            .withSymbolConfiguration(config) else { return }
-        let size = glyph.size
-        let x = (bounds.width - size.width) / 2 + (pressed ? nudge : 0)
-        glyph.draw(in: NSRect(x: x, y: (bounds.height - size.height) / 2, width: size.width, height: size.height))
-    }
-
-    @objc private func handlePress(_ recognizer: NSPressGestureRecognizer) {
-        let inside = bounds.contains(recognizer.location(in: self))
-        switch recognizer.state {
-        case .began:
-            pressed = true
-            HapticFeedback.instance.tap(type: .click)
-        case .changed:
-            pressed = inside
-        case .ended:
-            pressed = false
-            if inside {
-                HapticFeedback.instance.tap(type: .back)
-                onTap()
-            }
-        default:
-            pressed = false
-        }
-    }
-}
-
-/// One section of a panel: a small caption over its content, on a rounded card.
-final class PanelTile: NSView {
-    static let padding: CGFloat = 10
-
-    /// `width`: a fixed width. `stretches`: takes up whatever room is left over.
-    /// `compressible`: sized by its content, which may give up room when there's none.
-    init(caption: NSTextField, content: NSView, width: CGFloat? = nil, stretches: Bool = false,
-         compressible: Bool = false) {
-        super.init(frame: .zero)
-        wantsLayer = true
-        layer?.backgroundColor = NSColor(white: 1, alpha: 0.1).cgColor
-        layer?.cornerRadius = 7
-
-        let stack = NSStackView(views: [caption, content])
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 1
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(stack)
-        NSLayoutConstraint.activate([
-            heightAnchor.constraint(equalToConstant: ItemStyle.barHeight),
-            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: PanelTile.padding),
-            stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -PanelTile.padding),
-            stack.centerYAnchor.constraint(equalTo: centerYAnchor),
-        ])
-        caption.setContentCompressionResistancePriority(compressible ? .defaultLow : .required, for: .horizontal)
-        if let width = width {
-            widthAnchor.constraint(equalToConstant: width).isActive = true
-        }
-        setContentCompressionResistancePriority(compressible ? .defaultLow : .required, for: .horizontal)
-        // Like DismissArea: the bar widens a view only if it hugs almost not at all.
-        let hugging: NSLayoutConstraint.Priority = stretches ? .init(1) : .required
-        setContentHuggingPriority(hugging, for: .horizontal)
-        stack.setHuggingPriority(hugging, for: .horizontal)
-        content.setContentHuggingPriority(hugging, for: .horizontal)
-    }
-
-    required init?(coder _: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    static func caption(_ text: String = "") -> NSTextField {
-        let label = NSTextField(labelWithString: text)
-        label.font = NSFont.systemFont(ofSize: 9, weight: .semibold)
-        label.textColor = NSColor(white: 1, alpha: 0.5)
-        return label
-    }
-
-    static func value() -> NSTextField {
-        let label = NSTextField(labelWithString: "")
-        label.setContentCompressionResistancePriority(.required, for: .horizontal)
-        return label
-    }
-
-    /// Values in white, the rest in gray.
-    static func text(_ parts: [(String, Bool)]) -> NSAttributedString {
-        let result = NSMutableAttributedString()
-        for (string, isValue) in parts {
-            result.append(NSAttributedString(string: string, attributes: [
-                .font: NSFont.monospacedDigitSystemFont(ofSize: isValue ? 14 : 12, weight: isValue ? .semibold : .regular),
-                .foregroundColor: isValue ? NSColor.white : NSColor(white: 1, alpha: 0.6),
-            ]))
-        }
-        return result
     }
 }
 

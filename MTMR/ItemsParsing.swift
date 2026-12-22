@@ -9,8 +9,12 @@ extension Data {
         guard let json = utf8string?.stripComments().data(using: .utf8),
               let root = try? JSONSerialization.jsonObject(with: json, options: [.fragmentsAllowed]) else { return nil }
         if root is [Any] { return (json, BarSettings()) }
-        guard let document = root as? [String: Any], let items = document["items"] as? [Any],
-              let itemsData = try? JSONSerialization.data(withJSONObject: items) else { return nil }
+        guard let document = root as? [String: Any], var items = document["items"] as? [Any] else { return nil }
+        // Named styles ("styles") filled in under each item's own settings (LinkedStyles).
+        if let styles = document["styles"] as? [String: Any], !styles.isEmpty {
+            items = LinkedStyles.apply(styles, to: items)
+        }
+        guard let itemsData = try? JSONSerialization.data(withJSONObject: items) else { return nil }
         return (itemsData, BarSettings(json: document["bar"] as? [String: Any] ?? [:]))
     }
 
@@ -88,6 +92,14 @@ typealias ParametersDecoder = (Decoder) throws -> (
     legacyLongAction: LegacyLongActionType,
     parameters: [GeneralParameters.CodingKeys: GeneralParameter]
 )
+
+private enum ScreenshotKeys: String, CodingKey {
+    case nativeBar, tap, hold, saveTo, delay, sound, align
+}
+
+private enum WindowSnapKeys: String, CodingKey {
+    case to, align
+}
 
 class SupportedTypesHolder {
     private var supportedTypes: [String: ParametersDecoder] = [
@@ -213,7 +225,8 @@ class SupportedTypesHolder {
 
         // Draws its own icon, half of it lit depending on what's playing (PlayPauseBarItem).
         "play": { decoder in (
-            item: .playPause(litWhilePlaying: try PlayPauseOptions(from: decoder).litWhilePlaying),
+            item: .playPause(litWhilePlaying: try PlayPauseOptions(from: decoder).litWhilePlaying,
+                             player: try PlayPauseOptions(from: decoder).player),
             actions: [
                 Action(trigger: .singleTap, value: .hidKey(keycode: NX_KEYTYPE_PLAY))
             ],
@@ -232,6 +245,70 @@ class SupportedTypesHolder {
                 legacyAction: .none,
                 legacyLongAction: .none,
                 parameters: [.image: imageParameter]
+            )
+        },
+
+        // Tap opens macOS's Screenshot toolbar (as ⇧⌘5) and hold selects an area
+        // (as ⇧⌘4), unless "tap"/"hold" pick another of ScreenshotCapture.Mode;
+        // "saveTo", "delay" and "sound" apply to direct captures. With "nativeBar"
+        // (default on), Stripe steps aside while a screenshot is open so macOS's
+        // own screenshot controls show on the Touch Bar (ScreenshotWatcher).
+        "screenshot": { decoder in
+            let c = try? decoder.container(keyedBy: ScreenshotKeys.self)
+            let nativeBar = (try? c?.decodeIfPresent(Bool.self, forKey: .nativeBar)) ?? true
+            if nativeBar { ScreenshotWatcher.shared.wantedByPreset = true }
+            func mode(_ key: ScreenshotKeys, _ fallback: ScreenshotCapture.Mode) -> ScreenshotCapture.Mode {
+                ((try? c?.decodeIfPresent(String.self, forKey: key)) ?? nil).flatMap(ScreenshotCapture.Mode.init) ?? fallback
+            }
+            let tap = mode(.tap, .toolbar), hold = mode(.hold, .area)
+            var capture = ScreenshotCapture()
+            if let saveTo = ((try? c?.decodeIfPresent(String.self, forKey: .saveTo)) ?? nil).flatMap(ScreenshotCapture.Destination.init) {
+                capture.destination = saveTo
+            }
+            // The editor writes the delay as a string ("5"); a number works too.
+            if let delay = ((try? c?.decodeIfPresent(Int.self, forKey: .delay)) ?? nil)
+                ?? ((try? c?.decodeIfPresent(String.self, forKey: .delay)) ?? nil).flatMap({ Int($0) }) {
+                capture.delay = max(0, delay)
+            }
+            capture.sound = (try? c?.decodeIfPresent(Bool.self, forKey: .sound)) ?? true
+            let symbol = NSImage(systemSymbolName: "camera.viewfinder", accessibilityDescription: "Screenshot")?
+                .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 16, weight: .regular))
+            symbol?.isTemplate = true
+            return (
+                item: .staticButton(title: ""),
+                actions: [
+                    Action(trigger: .singleTap, value: .custom(closure: { capture.run(tap) })),
+                    Action(trigger: .longTap, value: .custom(closure: { capture.run(hold) })),
+                ],
+                legacyAction: .none,
+                legacyLongAction: .none,
+                parameters: symbol.map { [.image: .image(source: $0)] } ?? [:]
+            )
+        },
+
+        // Moves the front window (WindowSnap): "to" is any WindowSnap.Target
+        // ("left", the default, "right", "full", "nextDisplay", "leftThird",
+        // "topLeft", "center"…), or "choose" for a panel of every layout.
+        "windowSnap": { decoder in
+            let c = try? decoder.container(keyedBy: WindowSnapKeys.self)
+            let to = (try? c?.decodeIfPresent(String.self, forKey: .to)) ?? nil
+            let target = to.flatMap(WindowSnap.Target.init) ?? .left
+            let choose = to == "choose"
+            // The panel opens from the key's end of the bar.
+            let align = ((try? c?.decodeIfPresent(Align.self, forKey: .align)) ?? nil) ?? .center
+            let symbolName = choose ? WindowSnap.chooserSymbol : target.symbol
+            let symbol = NSImage(systemSymbolName: symbolName, accessibilityDescription: choose ? "Window Layouts" : target.name)?
+                .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 16, weight: .regular))
+            symbol?.isTemplate = true
+            let run: () -> Void = choose
+                ? { WindowLayouts.open(closeSide: align == .left ? .left : .right) }
+                : { WindowSnap.snap(target) }
+            return (
+                item: .staticButton(title: ""),
+                actions: [Action(trigger: .singleTap, value: .custom(closure: run))],
+                legacyAction: .none,
+                legacyLongAction: .none,
+                parameters: symbol.map { [.image: .image(source: $0)] } ?? [:]
             )
         },
 
@@ -303,17 +380,18 @@ enum ItemType: Decodable {
     case dock(autoResize: Bool, filter: String?)
     case volume
     case mute
-    case playPause(litWhilePlaying: PlayPauseIcon.Half)
+    case playPause(litWhilePlaying: PlayPauseIcon.Half, player: String?)
     case brightness(refreshInterval: Double)
     case weather(interval: Double, units: String, api_key: String, icon_type: String)
     case yandexWeather(interval: Double)
     case currency(interval: Double, from: String, to: String, full: Bool)
     case inputsource
     case music(interval: Double, disableMarquee: Bool, design: MusicBarItem.Design, tapOpens: MusicBarItem.TapOpens,
-               gestures: MusicBarItem.Gestures)
+               gestures: MusicBarItem.Gestures, player: String?)
     case group(items: [BarItemDefinition])
     case popover(items: [BarItemDefinition], pressAndHold: Bool, autoClose: Double?, liveIcon: Bool)
     case cluster(items: [BarItemDefinition], options: ClusterOptions)
+    case cards(cards: [CardDefinition], options: CardsOptions)
     case nightShift
     case dnd
     case pomodoro(workTime: Double, restTime: Double, design: PomodoroBarItem.Design)
@@ -321,6 +399,17 @@ enum ItemType: Decodable {
     case darkMode
     case swipe(direction: String, fingers: Int, minOffset: Float, sourceApple: SourceProtocol?, sourceBash: SourceProtocol?)
     case upnext(from: Double, to: Double, maxToShow: Int, autoResize: Bool)
+    case claude(options: ClaudeOptions)
+    case caffeinate(display: Bool, minutes: Double?, design: CaffeinateBarItem.Design)
+    case timer(presets: [Double], stopwatch: Bool, design: TimerBarItem.Design)
+    case audioOutput(tap: AudioOutputBarItem.TapAction, showName: Bool, design: AudioOutputBarItem.Design)
+    case disk(path: String, show: DiskBarItem.Show, design: DiskBarItem.Design, refreshInterval: Double)
+    /// `hand`: the end of the bar the choice row opens from; nil follows the key's position.
+    case clipboard(count: Int, paste: Bool, hand: Align?)
+    /// `color`: the key's fill in the Color design (nil: the default purple).
+    case shortcut(name: String, design: ShortcutBarItem.Design, color: NSColor?)
+    case bluetooth(showLowest: Bool, design: BluetoothBarItem.Design, refreshInterval: Double)
+    case temperature(show: TemperatureBarItem.Show, design: TemperatureBarItem.Design, fahrenheit: Bool, refreshInterval: Double)
 
     private enum CodingKeys: String, CodingKey {
         case type
@@ -340,6 +429,7 @@ enum ItemType: Decodable {
         case url
         case longUrl
         case items
+        case cards, loop, remember, rotate, tick // (and "direction", shared with swipes)
         case workTime
         case restTime
         case flip
@@ -361,6 +451,15 @@ enum ItemType: Decodable {
         case panelCloseSide, panelTiles, panelGraphHours, panelBarMinutes
         case design, colors
         case dividers, spacing, itemWidth, padding
+        case openWhenNeeded, runCommands, usageFrom, player
+        case display, minutes
+        case presets, stopwatch
+        case tap, showName
+        case path, show
+        case count, paste, hand
+        case name
+        case color
+        case showLowest
     }
 
     enum ItemTypeRaw: String, Decodable {
@@ -383,6 +482,7 @@ enum ItemType: Decodable {
         case group
         case popover
         case cluster
+        case cards
         case nightShift
         case dnd
         case pomodoro
@@ -390,6 +490,15 @@ enum ItemType: Decodable {
         case darkMode
         case swipe
         case upnext
+        case claude
+        case caffeinate
+        case timer
+        case audioOutput
+        case disk
+        case clipboard
+        case shortcut
+        case bluetooth
+        case temperature
     }
 
     init(from decoder: Decoder) throws {
@@ -499,7 +608,7 @@ enum ItemType: Decodable {
             self = .music(interval: interval, disableMarquee: disableMarquee,
                           design: design.flatMap(MusicBarItem.Design.init(rawValue:)) ?? .lines,
                           tapOpens: tapOpens.flatMap(MusicBarItem.TapOpens.init(rawValue:)) ?? .none,
-                          gestures: gestures)
+                          gestures: gestures, player: try container.decodeIfPresent(String.self, forKey: .player))
 
         case .group:
             let items = try container.decodeIfPresent([BarItemDefinition].self, forKey: .items) ?? []
@@ -521,11 +630,34 @@ enum ItemType: Decodable {
             options.padding = try container.decodeIfPresent(CGFloat.self, forKey: .padding)
             self = .cluster(items: items, options: options)
 
+        case .cards:
+            let cards = try container.decodeIfPresent([CardDefinition].self, forKey: .cards) ?? []
+            var options = CardsOptions()
+            options.direction = try container.decodeIfPresent(String.self, forKey: .direction)
+                .flatMap(CardsOptions.Direction.init(rawValue:)) ?? options.direction
+            options.loop = try container.decodeIfPresent(Bool.self, forKey: .loop) ?? options.loop
+            options.remember = try container.decodeIfPresent(Bool.self, forKey: .remember) ?? options.remember
+            options.rotate = try container.decodeIfPresent(Double.self, forKey: .rotate)
+            options.tick = try container.decodeIfPresent(Bool.self, forKey: .tick) ?? options.tick
+            options.row = try CardRow(from: decoder)
+            self = .cards(cards: cards, options: options)
+
         case .nightShift:
             self = .nightShift
 
         case .dnd:
             self = .dnd
+
+        case .claude:
+            var options = ClaudeOptions()
+            options.openWhenNeeded = try container.decodeIfPresent(Bool.self, forKey: .openWhenNeeded) ?? options.openWhenNeeded
+            options.runCommands = try container.decodeIfPresent(Bool.self, forKey: .runCommands) ?? options.runCommands
+            options.closeSide = try container.decodeIfPresent(Align.self, forKey: .panelCloseSide)
+            options.design = try container.decodeIfPresent(String.self, forKey: .design)
+                .flatMap(ClaudeOptions.Design.init(rawValue:)) ?? .wide
+            options.usageFrom = try container.decodeIfPresent(String.self, forKey: .usageFrom)
+                .flatMap(ClaudeUsageSource.init(rawValue:)) ?? .cli
+            self = .claude(options: options)
 
         case .pomodoro:
             let workTime = try container.decodeIfPresent(Double.self, forKey: .workTime) ?? 1500.0
@@ -557,7 +689,65 @@ enum ItemType: Decodable {
             let autoResize = try container.decodeIfPresent(Bool.self, forKey: .autoResize) ?? false
             let interval = try container.decodeIfPresent(Double.self, forKey: .refreshInterval) ?? 60.0
             self = .upnext(from: from, to: to, maxToShow: maxToShow, autoResize: autoResize)
+
+        case .caffeinate:
+            let display = try container.decodeIfPresent(Bool.self, forKey: .display) ?? true
+            let minutes = try ItemType.number(container, .minutes).flatMap { $0 > 0 ? $0 : nil }
+            self = .caffeinate(display: display, minutes: minutes,
+                               design: try container.decodeIfPresent(String.self, forKey: .design).flatMap(CaffeinateBarItem.Design.init) ?? .today)
+
+        case .timer:
+            // Minutes, as numbers or a list in text ("5, 10, 25").
+            var presets = (try? container.decodeIfPresent([Double].self, forKey: .presets)) ?? nil
+            if presets == nil, let text = (try? container.decodeIfPresent(String.self, forKey: .presets)) ?? nil {
+                presets = text.split(whereSeparator: { $0 == "," || $0 == " " }).compactMap { Double($0) }
+            }
+            let lengths = (presets ?? []).filter { $0 > 0 }
+            self = .timer(presets: lengths.isEmpty ? [5, 10, 15, 25, 45] : lengths,
+                          stopwatch: try container.decodeIfPresent(Bool.self, forKey: .stopwatch) ?? true,
+                          design: try container.decodeIfPresent(String.self, forKey: .design).flatMap(TimerBarItem.Design.init) ?? .today)
+
+        case .audioOutput:
+            let tap = try container.decodeIfPresent(String.self, forKey: .tap).flatMap(AudioOutputBarItem.TapAction.init) ?? .list
+            self = .audioOutput(tap: tap, showName: try container.decodeIfPresent(Bool.self, forKey: .showName) ?? true,
+                                design: try container.decodeIfPresent(String.self, forKey: .design).flatMap(AudioOutputBarItem.Design.init) ?? .today)
+
+        case .disk:
+            let path = try container.decodeIfPresent(String.self, forKey: .path).flatMap { $0.isEmpty ? nil : $0 } ?? "/"
+            let show = try container.decodeIfPresent(String.self, forKey: .show).flatMap(DiskBarItem.Show.init) ?? .free
+            let design = try container.decodeIfPresent(String.self, forKey: .design).flatMap(DiskBarItem.Design.init) ?? .bar
+            self = .disk(path: path, show: show, design: design, refreshInterval: try ItemType.number(container, .refreshInterval) ?? 60)
+
+        case .clipboard:
+            let count = Int(try ItemType.number(container, .count) ?? 8)
+            let hand = try container.decodeIfPresent(String.self, forKey: .hand).flatMap { ["left", "right"].contains($0) ? Align(rawValue: $0) : nil }
+            self = .clipboard(count: min(max(count, 1), 20), paste: try container.decodeIfPresent(Bool.self, forKey: .paste) ?? true, hand: hand)
+
+        case .shortcut:
+            let name = try container.decodeIfPresent(String.self, forKey: .name) ?? ""
+            self = .shortcut(name: name.trimmingCharacters(in: .whitespacesAndNewlines),
+                             design: try container.decodeIfPresent(String.self, forKey: .design).flatMap(ShortcutBarItem.Design.init) ?? .today,
+                             color: try container.decodeIfPresent(String.self, forKey: .color)?.namedOrHexColor)
+
+        case .bluetooth:
+            self = .bluetooth(showLowest: try container.decodeIfPresent(Bool.self, forKey: .showLowest) ?? true,
+                              design: try container.decodeIfPresent(String.self, forKey: .design).flatMap(BluetoothBarItem.Design.init) ?? .today,
+                              refreshInterval: try ItemType.number(container, .refreshInterval) ?? 300)
+
+        case .temperature:
+            let show = try container.decodeIfPresent(String.self, forKey: .show).flatMap(TemperatureBarItem.Show.init) ?? .temperature
+            let units = try container.decodeIfPresent(String.self, forKey: .units)
+            let fahrenheit = units.map { $0.lowercased().hasPrefix("f") } ?? !Locale.current.usesMetricSystem
+            let design = try container.decodeIfPresent(String.self, forKey: .design).flatMap(TemperatureBarItem.Design.init) ?? .today
+            self = .temperature(show: show, design: design, fahrenheit: fahrenheit,
+                                refreshInterval: try ItemType.number(container, .refreshInterval) ?? 5)
         }
+    }
+
+    /// A number the editor may have written as text ("5"), or as a number.
+    private static func number(_ container: KeyedDecodingContainer<CodingKeys>, _ key: CodingKeys) throws -> Double? {
+        if let value = try? container.decodeIfPresent(Double.self, forKey: key) { return value }
+        return (try? container.decodeIfPresent(String.self, forKey: key)).flatMap { $0 }.flatMap { Double($0) }
     }
 
     /// A performance page's options: "panelTiles" (only those this page has) and "panelCloseSide".
@@ -575,13 +765,16 @@ enum ItemType: Decodable {
 /// or "play" (it shows what's happening).
 private struct PlayPauseOptions: Decodable {
     let litWhilePlaying: PlayPauseIcon.Half
+    /// "player": the app play starts when nothing is loaded (MusicPlayer).
+    let player: String?
 
-    private enum CodingKeys: String, CodingKey { case litWhilePlaying }
+    private enum CodingKeys: String, CodingKey { case litWhilePlaying, player }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let value = try container.decodeIfPresent(String.self, forKey: .litWhilePlaying)
         litWhilePlaying = value == "play" ? .play : .pause
+        player = try container.decodeIfPresent(String.self, forKey: .player)
     }
 }
 
@@ -802,6 +995,101 @@ enum GeneralParameter {
     case glass(_: Bool)
     /// A color the glass is tinted with ("glassTint").
     case glassTint(_: NSColor)
+}
+
+/// How a deck of cards behaves and lays out its cards; see CardsBarItem.
+struct CardsOptions {
+    /// Where the cards behind the top one peek out: on the right, below or above.
+    /// A deck is always swiped sideways (the Touch Bar can't sense up or down).
+    enum Direction: String { case across, up, down }
+    var direction = Direction.across
+    /// The deck never runs out: the top card goes to the back.
+    var loop = false
+    /// Comes back to the card it was on when the bar is rebuilt (an app switch, a preset reload).
+    var remember = true
+    /// Turns to the next card every so many seconds, pausing after a touch.
+    var rotate: Double?
+    /// A haptic tick when a card lands.
+    var tick = true
+    /// Every card's row of items, unless the card has its own.
+    var row = CardRow()
+}
+
+/// How a card lays out its row of items, as in a group, and where the row sits
+/// on the card: `"alignment": "left"|"center"|"right"`, "dividers", "spacing",
+/// "itemWidth", "padding" (the space at the ends). On a deck for all its cards;
+/// on a card, over the deck's.
+struct CardRow: Decodable {
+    enum Alignment: String { case left, center, right }
+    var alignment: Alignment?
+    var dividers: Bool?
+    var spacing: CGFloat?
+    var itemWidth: CGFloat?
+    var padding: CGFloat?
+
+    init() {}
+
+    private enum Keys: String, CodingKey { case alignment, dividers, spacing, itemWidth, padding }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: Keys.self)
+        alignment = try container.decodeIfPresent(String.self, forKey: .alignment).flatMap(Alignment.init(rawValue:))
+        dividers = try container.decodeIfPresent(Bool.self, forKey: .dividers)
+        spacing = try container.decodeIfPresent(CGFloat.self, forKey: .spacing)
+        itemWidth = try container.decodeIfPresent(CGFloat.self, forKey: .itemWidth)
+        padding = try container.decodeIfPresent(CGFloat.self, forKey: .padding)
+    }
+
+    /// These settings, the deck's where there are none.
+    func over(_ deck: CardRow) -> CardRow {
+        var row = self
+        row.alignment = alignment ?? deck.alignment
+        row.dividers = dividers ?? deck.dividers
+        row.spacing = spacing ?? deck.spacing
+        row.itemWidth = itemWidth ?? deck.itemWidth
+        row.padding = padding ?? deck.padding
+        return row
+    }
+}
+
+/// One card in a deck: a list of items, or an object with its items and
+/// settings of its own: `{ "items": […], "title": "Media", "when": {…},
+/// "background": "#333333", "glass": true, "cornerRadius": 8, "alignment": "left", "padding": 4 }`.
+/// The title is only for Settings.
+struct CardDefinition: Decodable {
+    let items: [BarItemDefinition]
+    /// Its own look (background, glass, tint, corners), over the deck's.
+    let look: [GeneralParameters.CodingKeys: GeneralParameter]
+    /// Only shows while this holds.
+    let when: ItemCondition?
+    /// Its own row layout, over the deck's.
+    let row: CardRow
+
+    init(items: [BarItemDefinition], look: [GeneralParameters.CodingKeys: GeneralParameter] = [:], when: ItemCondition? = nil,
+         row: CardRow = CardRow()) {
+        self.items = items
+        self.look = look
+        self.when = when
+        self.row = row
+    }
+
+    private enum Keys: String, CodingKey { case items }
+
+    init(from decoder: Decoder) throws {
+        if var list = try? decoder.unkeyedContainer() {
+            var items: [BarItemDefinition] = []
+            while !list.isAtEnd { items.append(try list.decode(BarItemDefinition.self)) }
+            self.init(items: items)
+            return
+        }
+        let container = try decoder.container(keyedBy: Keys.self)
+        var parameters = try GeneralParameters(from: decoder).parameters
+        var when: ItemCondition?
+        if case let .when(condition)? = parameters.removeValue(forKey: .when) { when = condition }
+        let lookKeys: Set<GeneralParameters.CodingKeys> = [.background, .bordered, .glass, .glassTint, .style]
+        self.init(items: try container.decodeIfPresent([BarItemDefinition].self, forKey: .items) ?? [],
+                  look: parameters.filter { lookKeys.contains($0.key) }, when: when, row: try CardRow(from: decoder))
+    }
 }
 
 struct GeneralParameters: Decodable {

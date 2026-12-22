@@ -79,7 +79,7 @@ final class EqualizerLayer: CALayer {
 
     private static func color(for state: State) -> NSColor {
         switch state {
-        case .moving: return NSColor(srgbRed: 0x30 / 255, green: 0xD1 / 255, blue: 0x58 / 255, alpha: 1)
+        case .moving: return Accent.green
         case .paused: return NSColor(white: 1, alpha: 0.4)
         case .idle: return NSColor(white: 1, alpha: 0.25)
         }

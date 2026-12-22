@@ -40,6 +40,11 @@ struct BatteryOptions {
 }
 
 class BatteryBarItem: CustomButtonTouchBarItem, TearDownable {
+    override class var spokenName: String? { "Battery" }
+    override var spokenReading: String? {
+        "\(batteryInfo.current)%, " + (batteryInfo.isCharging ? "charging" : batteryInfo.onACPower ? "on power" : "on battery")
+    }
+
     private let batteryInfo = BatteryInfo()
     private let options: BatteryOptions
     /// What holding opens, for the debug hook to open the same thing.
@@ -69,7 +74,7 @@ class BatteryBarItem: CustomButtonTouchBarItem, TearDownable {
             BatteryHistory.shared.start() // so the panel's graph has something to show
         case .settings:
             actions.append(ItemAction(trigger: .longTap) {
-                NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Battery-Settings.extension")!)
+                if let url = URL(string: "x-apple.systempreferences:com.apple.Battery-Settings.extension") { NSWorkspace.shared.open(url) }
             })
         case .nothing:
             break
@@ -137,7 +142,7 @@ class BatteryBarItem: CustomButtonTouchBarItem, TearDownable {
             // The MTMR theme: MTMR's text battery.
             image = nil
             attributedTitle = mtmrTitle
-            updateAnimation()
+            placeSweep()
             return
         }
         image = display.icon ? batteryIcon(percentInside: showPercentInside) : nil
@@ -152,7 +157,7 @@ class BatteryBarItem: CustomButtonTouchBarItem, TearDownable {
         }
         attributedTitle = title
 
-        updateAnimation()
+        placeSweep()
     }
 
     /// How MTMR showed the battery: "⚡️64%" while charging, with the time
@@ -230,7 +235,6 @@ class BatteryBarItem: CustomButtonTouchBarItem, TearDownable {
             NSBezierPath(roundedRect: filled, xRadius: innerRadius, yRadius: innerRadius).fill()
 
             if percentInside {
-                // Dark text on the fill reads well on every fill color.
                 // White with a soft shadow reads over the fill and the empty part alike.
                 let shadow = NSShadow()
                 shadow.shadowColor = NSColor(white: 0, alpha: 0.7)
@@ -248,10 +252,7 @@ class BatteryBarItem: CustomButtonTouchBarItem, TearDownable {
             if onAC {
                 // A bolt while plugged in, outlined so it shows over any fill.
                 let boltSize = bodySize.height * (percentInside ? 0.6 : 0.95)
-                let config = NSImage.SymbolConfiguration(pointSize: boltSize, weight: .black)
-                    .applying(NSImage.SymbolConfiguration(paletteColors: [charging ? .white : NSColor(white: 1, alpha: 0.9)]))
-                if let bolt = NSImage(systemSymbolName: "bolt.fill", accessibilityDescription: "Charging")?
-                    .withSymbolConfiguration(config) {
+                if let bolt = NSImage.symbol("bolt.fill", size: boltSize, weight: .black, color: charging ? .white : NSColor(white: 1, alpha: 0.9)) {
                     let b = bolt.size
                     let x = percentInside ? body.maxX - b.width - 4 : body.midX - b.width / 2
                     let rect = NSRect(x: x, y: body.midY - b.height / 2, width: b.width, height: b.height)
@@ -273,11 +274,7 @@ class BatteryBarItem: CustomButtonTouchBarItem, TearDownable {
     // MARK: Animation
 
     private var animating: Bool {
-        return options.animate && display.icon && batteryInfo.isCharging && batteryInfo.current < 100
-    }
-
-    private func updateAnimation() {
-        placeSweep()
+        options.animate && display.icon && batteryInfo.isCharging && batteryInfo.current < 100
     }
 
     /// Lays the sweep over the icon's fill while charging, and removes it otherwise.
@@ -359,7 +356,7 @@ class BatteryInfo: NSObject {
         let psList = IOPSCopyPowerSourcesList(psInfo).takeRetainedValue() as [CFTypeRef]
 
         for ps in psList {
-            if let psDesc = IOPSGetPowerSourceDescription(psInfo, ps).takeUnretainedValue() as? [String: Any] {
+            if let psDesc = IOPSGetPowerSourceDescription(psInfo, ps)?.takeUnretainedValue() as? [String: Any] {
                 if let current = psDesc[kIOPSCurrentCapacityKey] as? Int {
                     self.current = current
                 }
@@ -372,9 +369,9 @@ class BatteryInfo: NSObject {
                     self.timeToFull = timeToFull
                 }
 
-                if let isCharged = psDesc[kIOPSIsChargedKey] as? Bool {
-                    self.isCharged = isCharged
-                }
+                // macOS only includes this key while the battery is full, so a missing key means
+                // "not charged". Reading it as optional kept a stale `true` from the last full charge.
+                self.isCharged = psDesc[kIOPSIsChargedKey] as? Bool ?? false
 
                 if let isCharging = psDesc[kIOPSIsChargingKey] as? Bool {
                     self.isCharging = isCharging

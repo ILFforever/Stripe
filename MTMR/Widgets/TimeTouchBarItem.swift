@@ -1,8 +1,20 @@
+//
+//  TimeTouchBarItem.swift
+//  MTMR
+//
+//  A clock. Stripe's design adds the day and date, small beside the time, when
+//  the format doesn't show them.
+//
+//    { "type": "timeButton", "formatTemplate": "HH:mm", "locale": "en_GB", "timeZone": "UTC" }
+//
+
 import Cocoa
 
 class TimeTouchBarItem: CustomButtonTouchBarItem, TearDownable {
+    override class var spokenName: String? { "Clock" }
+
     private let dateFormatter = DateFormatter()
-    private var timer: Timer!
+    private var timer: RepeatingTimer?
 
     init(identifier: NSTouchBarItem.Identifier, formatTemplate: String, timeZone: String? = nil, locale: String? = nil) {
         dateFormatter.dateFormat = formatTemplate
@@ -13,7 +25,12 @@ class TimeTouchBarItem: CustomButtonTouchBarItem, TearDownable {
             dateFormatter.timeZone = TimeZone(abbreviation: abbr)
         }
         super.init(identifier: identifier, title: " ")
-        timer = Timer.scheduledTimer(timeInterval: 1, target: self, selector: #selector(updateTime), userInfo: nil, repeats: true)
+        // On the second when the format shows seconds, else on the minute: a clock
+        // without seconds used to wake the app (and redraw nothing) 60 times a minute.
+        let interval: TimeInterval = TimeTouchBarItem.showsSeconds(formatTemplate) ? 1 : 60
+        timer = RepeatingTimer(interval: interval, tolerance: interval == 1 ? 0.1 : 0.5, aligned: true) { [weak self] in
+            self?.updateTime()
+        }
         isBordered = false
         updateTime()
     }
@@ -28,18 +45,16 @@ class TimeTouchBarItem: CustomButtonTouchBarItem, TearDownable {
         let format = dateFormatter.dateFormat ?? ""
         return theme.stripeWidgets && !format.contains { "dEMyL".contains($0) }
     }()
-    private let dayFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.setLocalizedDateFormatFromTemplate("EEE")
-        return formatter
-    }()
-    private let dateOnlyFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.setLocalizedDateFormatFromTemplate("d MMM")
-        return formatter
-    }()
+    private let dayFormatter = TimeTouchBarItem.formatter("EEE")
+    private let dateOnlyFormatter = TimeTouchBarItem.formatter("d MMM")
 
-    @objc func updateTime() {
+    private static func formatter(_ template: String) -> DateFormatter {
+        let formatter = DateFormatter()
+        formatter.setLocalizedDateFormatFromTemplate(template)
+        return formatter
+    }
+
+    private func updateTime() {
         let now = Date()
         guard showsDate else {
             title = dateFormatter.string(from: now)
@@ -54,5 +69,19 @@ class TimeTouchBarItem: CustomButtonTouchBarItem, TearDownable {
 
     func tearDown() {
         timer?.invalidate()
+        timer = nil
+    }
+
+    /// Whether a date format shows seconds (or finer), outside 'quoted' text.
+    static func showsSeconds(_ format: String) -> Bool {
+        var quoted = false
+        for character in format {
+            if character == "'" {
+                quoted.toggle()
+            } else if !quoted, "sSA".contains(character) {
+                return true
+            }
+        }
+        return false
     }
 }

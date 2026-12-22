@@ -7,12 +7,16 @@
 //  would show (slash when muted, else 0–3 waves by volume), on the standard key
 //  background like the other keys, and it follows changes made anywhere.
 //
+//    { "type": "mute" }
+//
 
 import AudioToolbox
 import Cocoa
 import CoreAudio
 
 class MuteBarItem: CustomButtonTouchBarItem, TearDownable {
+    override class var spokenName: String? { "Mute" }
+
     private var observer: AudioOutputObserver?
 
     init(identifier: NSTouchBarItem.Identifier) {
@@ -37,8 +41,9 @@ class MuteBarItem: CustomButtonTouchBarItem, TearDownable {
     private func refresh() {
         guard let observer = observer else { return }
         if theme.liveMuteIcon {
+            // The speaker follows the volume, unless the preset gives an icon.
             var live = style
-            live.symbol = observer.speakerSymbol
+            live.symbol = style.symbol ?? observer.speakerSymbol
             image = live.symbolImage
         } else {
             // MTMR's static mute icon, unless the preset gives one.
@@ -48,10 +53,8 @@ class MuteBarItem: CustomButtonTouchBarItem, TearDownable {
     }
 
     private func toggle() {
-        var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyMute,
-                                                 mScope: kAudioDevicePropertyScopeOutput,
-                                                 mElement: kAudioObjectPropertyElementMain)
-        let device = MuteBarItem.defaultOutputDevice
+        var address = AudioOutputs.address(kAudioDevicePropertyMute, scope: kAudioDevicePropertyScopeOutput)
+        let device = AudioOutputs.currentID
         var settable: DarwinBoolean = false
         if AudioObjectHasProperty(device, &address),
            AudioObjectIsPropertySettable(device, &address, &settable) == noErr, settable.boolValue {
@@ -62,15 +65,5 @@ class MuteBarItem: CustomButtonTouchBarItem, TearDownable {
             AccessibilityPermission.requestIfNeeded()
             HIDPostAuxKey(NX_KEYTYPE_MUTE)
         }
-    }
-
-    private static var defaultOutputDevice: AudioObjectID {
-        var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultOutputDevice,
-                                                  mScope: kAudioObjectPropertyScopeGlobal,
-                                                  mElement: kAudioObjectPropertyElementMain)
-        var device = AudioObjectID(0)
-        var size = UInt32(MemoryLayout<AudioObjectID>.size)
-        AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &device)
-        return device
     }
 }

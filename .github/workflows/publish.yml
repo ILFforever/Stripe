@@ -1,4 +1,4 @@
-name: Publish unsign version
+name: Publish unsigned version
 
 on:
   push:
@@ -12,30 +12,27 @@ jobs:
     runs-on: macOS-latest
 
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v4
 
       - name: Set up Node.js
-        uses: actions/setup-node@v3
+        uses: actions/setup-node@v4
         with:
           node-version: 18.x
 
       - name: Install create-dmg
         run: npm i -g create-dmg
 
-      - name: Build Archive (universal binary)
-        run: xcodebuild archive -project "MTMR.xcodeproj" -scheme "MTMR" -archivePath Release/App.xcarchive DEVELOPMENT_TEAM="" CODE_SIGN_IDENTITY="" ARCHS="arm64 x86_64" | xcpretty -c && exit ${PIPESTATUS[0]}
-
-      - name: Build App
-        run: xcodebuild -project "MTMR.xcodeproj" -exportArchive -archivePath Release/App.xcarchive -exportOptionsPlist export-options.plist -exportPath Release | xcpretty -c && exit ${PIPESTATUS[0]}
+      - name: Build App (universal binary, ad-hoc signed)
+        run: make universal
 
       - name: Create DMG
         run: |
-          cd Release
-          create-dmg MTMR.app || true
+          cd build
+          create-dmg Stripe.app || true
 
       - name: GitHub Release
         uses: "marvinpinto/action-automatic-releases@latest"
         with:
           repo_token: "${{ secrets.GITHUB_TOKEN }}"
           prerelease: false
-          files: Release/MTMR*.dmg
+          files: build/Stripe*.dmg

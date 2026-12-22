@@ -21,7 +21,9 @@ class AppleScriptTouchBarItem: CustomButtonTouchBarItem, TearDownable {
         isBordered = false
         hideUntilFirstTitle()
         forceHideConstraint = view.widthAnchor.constraint(equalToConstant: 0)
-        title = "scheduled"
+        // MTMR showed "scheduled" until the first result; a key waiting for its first
+        // title stays hidden instead (setting this one revealed it at once).
+        if !isAwaitingFirstTitle { title = "scheduled" }
         DispatchQueue.appleScriptQueue.async {
             guard let script = source.appleScript else {
                 DispatchQueue.main.async {
@@ -86,7 +88,9 @@ class AppleScriptTouchBarItem: CustomButtonTouchBarItem, TearDownable {
             return "error"
         }
         if output.descriptorType == typeAEList {
-            let arr = Array(1...output.numberOfItems).compactMap({ output.atIndex($0)!.stringValue ?? "" })
+            // (A range of 1...0 traps, so an empty list used to crash the app.)
+            let arr = output.numberOfItems < 1 ? []
+                : (1 ... output.numberOfItems).map { output.atIndex($0)?.stringValue ?? "" }
 
             if arr.count <= 0 {
                 return ""

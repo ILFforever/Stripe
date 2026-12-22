@@ -20,10 +20,27 @@ final class EditorItem: ObservableObject, Identifiable {
 
     init(fields: [String: JSONValue], document: PresetDocument?) {
         var fields = fields
-        let childValues = fields.removeValue(forKey: "items")?.array
+        let childValues = EditorItem.takeChildren(from: &fields)
         self.fields = fields
         self.document = document
-        children = childValues?.compactMap { $0.object }.map { EditorItem(fields: $0, document: document) }
+        children = childValues?.map { EditorItem(fields: $0, document: document) }
+    }
+
+    /// Takes a container's children out of its JSON: its "items", or for a cards
+    /// slot each of its "cards" as a "card" whose children are that card's items.
+    private static func takeChildren(from fields: inout [String: JSONValue]) -> [[String: JSONValue]]? {
+        if fields["type"]?.string == "cards" {
+            fields.removeValue(forKey: "items")
+            let cards = fields.removeValue(forKey: "cards")?.array ?? []
+            // A card is a list of items, or an object with its items and settings of its own.
+            return cards.map { card in
+                var fields = card.object ?? [:]
+                fields["items"] = .array(card.array ?? fields["items"]?.array ?? [])
+                fields["type"] = .string("card")
+                return fields
+            }
+        }
+        return fields.removeValue(forKey: "items")?.array?.compactMap { $0.object }
     }
 
     var type: String { fields["type"]?.string ?? "unknown" }
@@ -32,7 +49,7 @@ final class EditorItem: ObservableObject, Identifiable {
     /// A group, folder or popover with nothing in it: hidden on the real bar, and
     /// a place to drop items in the editor.
     var isEmptyContainer: Bool {
-        ["cluster", "group", "popover"].contains(type) && (children?.isEmpty ?? true)
+        ["cluster", "group", "popover", "cards"].contains(type) && (children?.isEmpty ?? true)
     }
 
     /// Drawn Stripe's way (see StripeKeys) rather than MTMR's.
@@ -68,6 +85,22 @@ final class EditorItem: ObservableObject, Identifiable {
     /// What the sidebar shows: the title if there is one; for scripts, what they
     /// run (e.g. "status.sh ram"); otherwise the type's name.
     var displayName: String {
+        // A card in a deck is named by where it sits: Card 1 is the front card.
+        if type == "card" {
+            if let title = fields["title"]?.string, !title.trimmingCharacters(in: .whitespaces).isEmpty { return title }
+            let position = document?.parent(of: self)?.children?.firstIndex { $0 === self }
+            return position.map { "Card \($0 + 1)" } ?? "Card"
+        }
+        // A deck by its cards (each one's name, or else its first item), so decks can be told apart.
+        if type == "cards", fields["title"]?.string?.isEmpty ?? true {
+            let fronts = (children ?? []).compactMap { card -> String? in
+                if let title = card.fields["title"]?.string, !title.isEmpty { return title }
+                return card.children?.first?.displayName
+            }
+            guard !fronts.isEmpty else { return info.name }
+            let summary = "Cards: " + fronts.joined(separator: ", ")
+            return summary.count > 40 ? String(summary.prefix(39)) + "…" : summary
+        }
         if let title = fields["title"]?.string, !title.trimmingCharacters(in: .whitespaces).isEmpty {
             return title
         }
@@ -98,9 +131,24 @@ final class EditorItem: ObservableObject, Identifiable {
     var json: JSONValue {
         var result = fields
         if let children = children {
-            result["items"] = .array(children.map { $0.json })
+            if type == "cards" {
+                result["cards"] = .array(children.map { $0.cardJSON })
+            } else {
+                result["items"] = .array(children.map { $0.json })
+            }
         }
         return .object(result)
+    }
+
+    /// A card as its deck saves it: just its items, or with its own settings an
+    /// object holding them (and its items).
+    var cardJSON: JSONValue {
+        let items = JSONValue.array((children ?? []).map { $0.json })
+        var own = fields
+        own.removeValue(forKey: "type")
+        guard !own.isEmpty else { return items }
+        own["items"] = items
+        return .object(own)
     }
 
     // Typed accessors for bindings. Setting nil/"" removes the key, so the
@@ -137,16 +185,41 @@ final class EditorItem: ObservableObject, Identifiable {
 
     func replaceAll(with json: [String: JSONValue]) {
         var json = json
-        let childValues = json.removeValue(forKey: "items")?.array
+        let childValues = EditorItem.takeChildren(from: &json)
         fields = json
         if childValues != nil || children != nil {
-            children = childValues?.compactMap { $0.object }.map { EditorItem(fields: $0, document: document) } ?? []
+            children = childValues?.map { EditorItem(fields: $0, document: document) } ?? []
         }
         changed()
     }
 
+    /// Fills an empty group or deck with a starter, in one step (one undo).
+    func fill(with starter: ItemCatalog.Starter) {
+        guard let document = document else { return }
+        func items(_ types: [String]) -> [EditorItem] {
+            types.map { ItemCatalog.newItem($0, align: "center", document: document) }
+        }
+        if type == "cards" {
+            children = starter.cards.map { types in
+                let card = EditorItem(fields: ["type": .string("card"), "items": .array([])], document: document)
+                card.children = items(types)
+                return card
+            }
+        } else {
+            children = items(starter.cards.first ?? [])
+            // Like the library's ready-made groups: the keys split by dividers.
+            if fields["dividers"] == nil { fields["dividers"] = .bool(true) }
+        }
+        changed()
+    }
+
+    /// Runs on each change, before saving: a linked style's stand-in writes
+    /// itself back to the document's styles (PresetDocument.styleEditor).
+    var onChange: (() -> Void)?
+
     func changed() {
         objectWillChange.send()
+        onChange?()
         document?.scheduleSave()
     }
 }
@@ -156,6 +229,10 @@ final class PresetDocument: ObservableObject {
     @Published var items: [EditorItem] = []
     /// The bar's own settings (background, glass keys): the preset's "bar".
     @Published private(set) var bar: [String: JSONValue] = [:]
+    /// Named styles items use by reference ("useStyle"): the preset's "styles" (LinkedStyles).
+    @Published private(set) var styles: [String: [String: JSONValue]] = [:]
+    /// Stand-ins the Style tab edits a style through, by style and item type.
+    private var styleEditors: [String: EditorItem] = [:]
     @Published var loadError: String?
     @Published var lastSaved: Date?
 
@@ -300,6 +377,16 @@ final class PresetDocument: ObservableObject {
         return search(items)
     }
 
+    /// Where an item dropped on a container goes: the container itself, or for a
+    /// deck its front card (the one the bar shows), made if the deck has none.
+    func dropTarget(for container: EditorItem) -> EditorItem {
+        guard container.type == "cards" else { return container }
+        if let front = container.children?.first { return front }
+        let card = EditorItem(fields: ["type": .string("card"), "items": .array([])], document: self)
+        add(card, to: container)
+        return card
+    }
+
     /// The folder, group or popover an item is inside, if any.
     func parent(of item: EditorItem) -> EditorItem? {
         return allContainers().first { $0.children?.contains { $0 === item } ?? false }
@@ -365,12 +452,15 @@ final class PresetDocument: ObservableObject {
     private var serialized: String {
         var root: [String: JSONValue] = ["stripe": .number(1), "items": .array(items.map { $0.json })]
         if !bar.isEmpty { root["bar"] = .object(bar) }
+        if !styles.isEmpty { root["styles"] = .object(styles.mapValues { .object($0) }) }
         return JSONValue.object(root).pretty() + "\n"
     }
 
     private func read(_ root: JSONValue) {
         let list = root.array ?? root.object?["items"]?.array ?? []
         bar = root.object?["bar"]?.object ?? [:]
+        styles = (root.object?["styles"]?.object ?? [:]).compactMapValues { $0.object }
+        styleEditors = [:]
         items = list.compactMap { $0.object }.map { EditorItem(fields: $0, document: self) }
     }
 
@@ -380,6 +470,85 @@ final class PresetDocument: ObservableObject {
         updated[path: path] = value
         guard updated != bar else { return }
         bar = updated
+        scheduleSave()
+    }
+
+    // MARK: Linked styles
+
+    var styleNames: [String] { styles.keys.sorted { $0.localizedStandardCompare($1) == .orderedAscending } }
+
+    /// Every item (at any depth) that uses the style.
+    func items(usingStyle name: String) -> [EditorItem] {
+        func collect(_ list: [EditorItem]) -> [EditorItem] {
+            list.filter { $0.fields[LinkedStyles.key]?.string == name } + list.flatMap { collect($0.children ?? []) }
+        }
+        return collect(items)
+    }
+
+    /// An item standing in for the style, for the Style tab to edit: set up as
+    /// an item of `type`, so it offers what that type can have; each change
+    /// writes the style back and saves.
+    func styleEditor(_ name: String, type: String) -> EditorItem {
+        let id = name + "\u{0}" + type
+        if let editor = styleEditors[id] { return editor }
+        var fields = styles[name] ?? [:]
+        fields["type"] = .string(type)
+        let editor = EditorItem(fields: fields, document: self)
+        editor.onChange = { [weak self, weak editor] in
+            guard let self = self, let editor = editor else { return }
+            var style = editor.fields
+            style.removeValue(forKey: "type")
+            self.styles[name] = style
+            // Other stand-ins for this style (other types) pick up the change.
+            for (key, other) in self.styleEditors where key.hasPrefix(name + "\u{0}") && other !== editor {
+                other.fields = style.merging(["type": other.fields["type"] ?? .string(type)]) { $1 }
+            }
+        }
+        styleEditors[id] = editor
+        return editor
+    }
+
+    /// Makes a style from the item's look: its look keys move into the style,
+    /// and the item uses it. Returns false if the name is taken or empty.
+    @discardableResult
+    func makeStyle(_ name: String, from item: EditorItem) -> Bool {
+        let name = name.trimmingCharacters(in: .whitespaces)
+        guard !name.isEmpty, styles[name] == nil else { return false }
+        var style: [String: JSONValue] = [:]
+        for key in LinkedStyles.lookKeys {
+            if let value = item.fields[key] {
+                style[key] = value
+                item.fields.removeValue(forKey: key)
+            }
+        }
+        styles[name] = style
+        item.fields[LinkedStyles.key] = .string(name)
+        item.changed()
+        return true
+    }
+
+    func renameStyle(_ name: String, to newName: String) -> Bool {
+        let newName = newName.trimmingCharacters(in: .whitespaces)
+        guard !newName.isEmpty, newName != name, styles[newName] == nil, let style = styles[name] else { return false }
+        styles[newName] = style
+        styles.removeValue(forKey: name)
+        styleEditors = styleEditors.filter { !$0.key.hasPrefix(name + "\u{0}") }
+        for item in items(usingStyle: name) {
+            item.fields[LinkedStyles.key] = .string(newName)
+            item.objectWillChange.send()
+        }
+        scheduleSave()
+        return true
+    }
+
+    /// Removes the style; items that used it keep only their own settings.
+    func deleteStyle(_ name: String) {
+        for item in items(usingStyle: name) {
+            item.fields.removeValue(forKey: LinkedStyles.key)
+            item.objectWillChange.send()
+        }
+        styles.removeValue(forKey: name)
+        styleEditors = styleEditors.filter { !$0.key.hasPrefix(name + "\u{0}") }
         scheduleSave()
     }
 
@@ -458,12 +627,20 @@ enum FieldKind {
     case number(placeholder: String)
     case toggle(default: Bool)
     case choice([String])
+    /// A few named choices side by side; `fallback` is the one in effect when unset.
+    case segments([(value: String, label: String)], fallback: String)
+    /// An app (its bundle id): known ones that are installed, or any other chosen from Applications.
+    case app(suggested: [(id: String, name: String)], fallback: String)
 }
 
 struct FieldSpec: Identifiable {
     let path: String
     let label: String
-    let kind: FieldKind
+    var kind: FieldKind
+    /// A line under the label saying what it does, in plain words.
+    var help: String? = nil
+    /// The inspector box it goes in (the item's name when unset).
+    var section: String? = nil
     var id: String { path }
 }
 
@@ -477,7 +654,41 @@ struct ItemTypeInfo {
     /// A ready-made item the library adds whole (e.g. brightness down and up in
     /// a group); its "type" is the item's real type.
     var template: [String: JSONValue]? = nil
-    var isContainer: Bool { ["group", "popover", "cluster"].contains(template?["type"]?.string ?? type) }
+    /// The icon the item draws on the bar until it's given one, and a note when
+    /// it changes by itself. The Icon row shows it in place of "None".
+    func builtInIcon(design: String?) -> (symbol: String, note: String?)? {
+        if let symbol = StripeKeys.symbols[type] { return (symbol, nil) }
+        switch type {
+        case "previous": return ("backward.fill", nil)
+        case "next": return ("forward.fill", nil)
+        case "play": return ("playpause.fill", nil)
+        case "mute": return ("speaker.wave.2.fill", "Built in, follows the volume")
+        case "music": return ("music.note", "Built in, album art while playing")
+        case "screenshot": return ("camera.viewfinder", nil)
+        case "cpu": return ("cpu", nil)
+        case "gpu": return ("cube", nil)
+        case "performance": return (design ?? "chip") == "chip" ? ("cpu", nil) : nil
+        case "weather": return ("cloud.sun", "Built in, follows the weather")
+        case "pomodoro": return ("timer", nil)
+        case "timer": return ("timer", "Built in, a ring and time left while running")
+        case "audioOutput": return ("hifispeaker", "Built in, follows the output device")
+        case "disk": return ("internaldrive", nil)
+        case "clipboard": return ("doc.on.clipboard", nil)
+        case "bluetooth": return ("headphones", "Built in, the device lowest on battery")
+        case "temperature": return ("thermometer.medium", nil)
+        case "windowSnap": return ("rectangle.lefthalf.inset.filled", "Built in, follows where it moves the window")
+        case "shortcut": return design == "color" ? (ShortcutBarItem.defaultSymbol, nil) : nil
+        case "claude": return (ItemGlyph.claude, "Built in, Claude's mascot, animated")
+        case "dnd": return ("moon", "Built in, filled while on")
+        case "caffeinate": return ("cup.and.saucer", "Built in, filled while on")
+        case "nightShift": return ("sun.haze", "Built in, filled while on")
+        case "darkMode": return ("circle.lefthalf.filled", nil)
+        case "inputsource": return ("globe", nil)
+        case "group": return ("folder.fill", nil)
+        default: return nil
+        }
+    }
+    var isContainer: Bool { ["group", "popover", "cluster", "cards", "card"].contains(template?["type"]?.string ?? type) }
     /// Drawn without a key unless the preset asks for one ("bordered": true).
     var borderlessByDefault: Bool {
         ["timeButton", "music", "dnd", "nightShift", "darkMode", "appleScriptTitledButton"].contains(type)
@@ -489,36 +700,37 @@ struct ItemTypeInfo {
     var isVisibleOnBar: Bool { type != "swipe" }
     /// Buttons (and popovers, which are buttons) take the full set of styling options.
     /// Buttons (popovers and folders are buttons too). Dock and Up Next are scrolling strips.
-    var supportsButtonStyling: Bool { !["cluster", "volume", "brightness", "swipe", "dock", "upnext"].contains(type) }
+    var supportsButtonStyling: Bool { !["cluster", "cards", "card", "volume", "brightness", "swipe", "dock", "upnext"].contains(type) }
     /// Clusters take a background and shape for the key their items share.
-    var supportsBackground: Bool { supportsButtonStyling || type == "cluster" }
-    var supportsIcon: Bool { supportsButtonStyling }
+    var supportsBackground: Bool { supportsButtonStyling || ["cluster", "cards", "card"].contains(type) }
+    /// The battery draws its own picture, whatever icon it's given.
+    var supportsIcon: Bool { supportsButtonStyling && type != "battery" }
     var supportsActions: Bool { !isContainer && !["volume", "brightness", "swipe", "dock", "upnext"].contains(type) }
     /// The built-in designs the Style tab offers for this type, and the preset
     /// key that picks one. MTMR's classic look is one of them where it differs.
     var designs: (key: String, fallback: String, options: [(id: String, name: String, help: String)])? {
         if type == "performance" {
             return ("design", PerformanceBarItem.Design.chip.rawValue, [
-                ("chip", "Chip", "A chip icon, and each figure in its graph color"),
-                ("minimal", "Minimal", "Small CPU and GPU labels beside bold figures"),
-                ("graph", "Graph", "A thin meter beside each figure"),
+                ("chip", "Chip", "Chip icon, figures in graph colors"),
+                ("minimal", "Minimal", "Small labels, bold figures"),
+                ("graph", "Graph", "A meter beside each figure"),
             ])
         }
         if type == "music" {
             return ("design", MusicBarItem.Design.lines.rawValue, [
-                ("lines", "Two lines", "Artwork, and the title over the artist and how far in it is"),
-                ("progress", "Progress", "A thin bar under the title fills with the track"),
-                ("equalizer", "Equalizer", "Bars that move while something plays"),
-                ("player", "Mini player", "Previous, play/pause and next on the same key"),
-                ("ring", "Ring", "Round artwork in a ring that fills with the track"),
+                ("lines", "Two lines", "Artwork, title, artist and progress"),
+                ("progress", "Progress", "Progress bar under the title"),
+                ("equalizer", "Equalizer", "Animated bars while playing"),
+                ("player", "Mini player", "Previous, play/pause and next on one key"),
+                ("ring", "Ring", "Round artwork in a progress ring"),
             ])
         }
         if type == "pomodoro" {
             return ("design", PomodoroBarItem.Design.icon.rawValue, [
-                ("icon", "Icon", "A timer icon; while running, a ring and the time left"),
-                ("ready", "Ready time", "An empty ring and the focus length, so you see what a tap starts"),
-                ("stacked", "Stacked", "What a tap and a hold start, on two lines; while running, when it ends"),
-                ("pill", "Start pill", "A red Focus button; while running, it fills as the time passes"),
+                ("icon", "Icon", "Timer icon, with a ring and time left while running"),
+                ("ready", "Ready time", "Empty ring and focus length"),
+                ("stacked", "Stacked", "Focus and break lengths on two lines, end time while running"),
+                ("pill", "Start pill", "Red Focus button that fills while running"),
             ])
         }
         guard let classic = mtmrLook else { return nil }
@@ -538,19 +750,21 @@ struct ItemTypeInfo {
     /// What the MTMR look changes for this type, if it has one ("theme": "mtmr").
     var mtmrLook: String? {
         switch type {
-        case "battery": return "Text, like ⚡️64% with the time remaining raised beside it"
+        case "battery": return "Text, like ⚡️64%, with time remaining"
         case "play": return "A static play/pause icon"
         case "mute": return "A static mute icon"
-        case "volume", "brightness": return "A plain slider, without the panel and end icons"
+        case "volume", "brightness": return "Plain slider, no panel or end icons"
         case "escape": return "Regular-weight “esc”"
         case "delete": return "“del” as text"
         case "brightnessDown", "brightnessUp", "illuminationDown", "illuminationUp":
-            return "MTMR's own icon, on a key of its own"
-        case "staticButton": return "A standard key with regular-weight text"
-        case "appleScriptTitledButton": return "A standard key with regular text; shows ⏳ until its first value"
+            return "MTMR's icon, on its own key"
+        case "disk": return "Text on a key, like “212 GB free”"
+        case "temperature": return "Text on a key, like “62°C”"
+        case "staticButton", "shortcut": return "A standard key with regular-weight text"
+        case "appleScriptTitledButton": return "Standard key, regular text, ⏳ until first value"
         case "shellScriptTitledButton", "cpu", "currency", "weather", "yandexWeather",
              "inputsource", "music", "network":
-            return "Shows ⏳ until its first value, instead of fading in"
+            return "⏳ until first value, no fade-in"
         default: return nil
         }
     }
@@ -563,6 +777,9 @@ struct ItemTypeInfo {
     var builtInActiveState: String? {
         switch type {
         case "dnd": return "Do Not Disturb is on"
+        case "caffeinate": return "the Mac is kept awake"
+        case "shortcut": return "the shortcut is running"
+        case "timer": return "the timer or stopwatch is running"
         case "nightShift": return "Night Shift is on"
         case "darkMode": return "Dark Mode is on"
         case "mute": return "the sound is muted"
@@ -576,6 +793,10 @@ struct ItemTypeInfo {
 }
 
 enum ItemCatalog {
+    /// What the Screenshot key's tap or hold does.
+    static let screenshotModes: [(value: String, label: String)] =
+        [("toolbar", "Toolbar"), ("area", "Area"), ("window", "Window"), ("screen", "Screen")]
+
     static let categories = ["Buttons", "Keys", "Media", "Status", "System", "Sliders", "Containers", "Other"]
 
     static let all: [ItemTypeInfo] = [
@@ -588,6 +809,14 @@ enum ItemCatalog {
                      fields: [FieldSpec(path: "source.inline", label: "Script (output becomes the title)", kind: .multiline),
                               FieldSpec(path: "source.filePath", label: "…or script file", kind: .text(placeholder: "~/bin/status.sh")),
                               FieldSpec(path: "refreshInterval", label: "Refresh every (s)", kind: .number(placeholder: "1800"))]),
+        ItemTypeInfo(type: "shortcut", name: "Shortcut", symbol: "square.stack.3d.up.fill", category: "Buttons",
+                     defaults: ["name": .string("")],
+                     fields: [FieldSpec(path: "name", label: "Shortcut", kind: .text(placeholder: "Name in the Shortcuts app"),
+                                        help: "The key shows this name unless it has a title"),
+                              FieldSpec(path: "design", label: "Design", kind: .choice(["today", "color"]),
+                                        help: "Today: a pill, lit while it runs · Color: a key in its color with its icon, a spinner while it runs"),
+                              FieldSpec(path: "color", label: "Color", kind: .text(placeholder: "#5E5CE6"),
+                                        help: "For the Color design: a hex color or a name like purple")]),
         ItemTypeInfo(type: "appleScriptTitledButton", name: "AppleScript", symbol: "applescript", category: "Buttons",
                      defaults: ["source": .object(["inline": .string("return \"Hello\"")]), "refreshInterval": .number(30)],
                      fields: [FieldSpec(path: "source.inline", label: "AppleScript (result becomes the title)", kind: .multiline),
@@ -604,6 +833,22 @@ enum ItemCatalog {
         pair("keyboardLight", "Keyboard Light", "light.max", down: "illuminationDown", up: "illuminationUp"),
         simple("illuminationDown", "Keyboard Light Down", "light.min", "Keys"),
         simple("illuminationUp", "Keyboard Light Up", "light.max", "Keys"),
+        // All four window keys in a group, then one key that's set to any of them.
+        ItemTypeInfo(type: templatePrefix + "windowSnapping", name: "Window Snapping", symbol: "rectangle.split.2x1",
+                     category: "Keys", defaults: [:], fields: [],
+                     template: ["type": .string("cluster"), "dividers": .bool(true), "itemWidth": .number(44), "cornerRadius": .number(8),
+                                "items": .array(WindowSnap.Target.basic.map {
+                                    .object(["type": .string("windowSnap"), "to": .string($0.rawValue)])
+                                })]),
+        // One key that opens a panel of every layout.
+        ItemTypeInfo(type: templatePrefix + "windowLayouts", name: "Window Layouts", symbol: "rectangle.split.2x1",
+                     category: "Keys", defaults: [:], fields: [],
+                     template: ["type": .string("windowSnap"), "to": .string("choose")]),
+        ItemTypeInfo(type: "windowSnap", name: "Window Snap", symbol: "rectangle.lefthalf.inset.filled", category: "Keys",
+                     defaults: ["to": .string("left")],
+                     fields: [FieldSpec(path: "to", label: "Moves the front window to",
+                                        kind: .choice(WindowSnap.Target.layouts.map(\.rawValue) + ["choose"]),
+                                        help: "Halves, thirds, quarters, full, center or the next display; choose opens a panel of them all. Needs the Accessibility permission")]),
 
         // Media
         // The ready-made groups first, then each key on its own.
@@ -611,14 +856,27 @@ enum ItemCatalog {
         pair("volume", "Volume", "speaker.wave.2.fill", down: "volumeDown", up: "volumeUp", category: "Media"),
         simple("previous", "Previous", "backward.fill", "Media"),
         ItemTypeInfo(type: "play", name: "Play / Pause", symbol: "playpause.fill", category: "Media", defaults: [:],
-                     fields: [FieldSpec(path: "litWhilePlaying", label: "Lit while playing", kind: .choice(["pause", "play"]))]),
+                     fields: [FieldSpec(path: "litWhilePlaying", label: "Lit while playing", kind: .choice(["pause", "play"])),
+                              FieldSpec(path: "player", label: "Player", kind: .app(suggested: MusicPlayer.known, fallback: MusicPlayer.appleMusic),
+                                        help: "What play starts when nothing is loaded")]),
         simple("next", "Next", "forward.fill", "Media"),
         simple("volumeDown", "Volume Down", "speaker.wave.1", "Media"),
         simple("volumeUp", "Volume Up", "speaker.wave.3", "Media"),
         simple("mute", "Mute", "speaker.slash", "Media"),
+        ItemTypeInfo(type: "audioOutput", name: "Sound Output", symbol: "hifispeaker", category: "Media", defaults: [:],
+                     fields: [FieldSpec(path: "design", label: "Design",
+                                        kind: .choice(["today", "icon", "volume"]),
+                                        help: "Today: icon and name · Icon: just the icon, the output in use lit · Volume: icon and level, the panel ends in a volume slider"),
+                              FieldSpec(path: "tap", label: "Tap",
+                                        kind: .segments([("list", "List outputs"), ("next", "Next output")], fallback: "list"),
+                                        help: "Hold does the other"),
+                              FieldSpec(path: "showName", label: "Show the device's name", kind: .toggle(default: true),
+                                        help: "For the Today design")]),
         ItemTypeInfo(type: "music", name: "Now Playing", symbol: "music.note", category: "Media", defaults: [:],
                      fields: [FieldSpec(path: "refreshInterval", label: "Refresh every (s)", kind: .number(placeholder: "5")),
-                              FieldSpec(path: "disableMarquee", label: "Disable scrolling text", kind: .toggle(default: false))]),
+                              FieldSpec(path: "disableMarquee", label: "Disable scrolling text", kind: .toggle(default: false)),
+                              FieldSpec(path: "player", label: "Player", kind: .app(suggested: MusicPlayer.known, fallback: MusicPlayer.appleMusic),
+                                        help: "What play starts when nothing is loaded")]),
 
         // Status
         ItemTypeInfo(type: "timeButton", name: "Clock", symbol: "clock", category: "Status", defaults: ["formatTemplate": .string("HH:mm")],
@@ -630,6 +888,26 @@ enum ItemCatalog {
         ItemTypeInfo(type: "gpu", name: "GPU", symbol: "cube", category: "Status", defaults: [:],
                      fields: [FieldSpec(path: "refreshInterval", label: "Refresh every (s)", kind: .number(placeholder: "2"))]),
         ItemTypeInfo(type: "performance", name: "CPU + GPU", symbol: "cpu", category: "Status", defaults: [:], fields: []),
+        ItemTypeInfo(type: "disk", name: "Disk Space", symbol: "internaldrive", category: "Status", defaults: [:],
+                     fields: [FieldSpec(path: "design", label: "Design", kind: .choice(["bar", "ring"]),
+                                        help: "Bar: the free space over a capacity bar · Ring: a ring that fills as the disk fills"),
+                              FieldSpec(path: "show", label: "Show",
+                                        kind: .segments([("free", "Free"), ("used", "Used")], fallback: "free")),
+                              FieldSpec(path: "path", label: "Disk", kind: .text(placeholder: "/"),
+                                        help: "Any folder on it; the startup disk when empty"),
+                              FieldSpec(path: "refreshInterval", label: "Refresh every (s)", kind: .number(placeholder: "60"))]),
+        ItemTypeInfo(type: "temperature", name: "Temperature / Fan", symbol: "thermometer.medium", category: "Status", defaults: [:],
+                     fields: [FieldSpec(path: "design", label: "Design",
+                                        kind: .choice(["today", "thermal", "gauge", "history", "quiet"]),
+                                        help: "Today: thermometer and fan · Thermal: macOS's state on a pill · Gauge: an arc · History: the last 10 min · Quiet: just the number"),
+                              FieldSpec(path: "show", label: "Show",
+                                        kind: .segments([("temperature", "Temperature"), ("fan", "Fan"), ("both", "Both")],
+                                                        fallback: "temperature"),
+                                        help: "For the Today design; a tap lists every reading"),
+                              FieldSpec(path: "units", label: "Units",
+                                        kind: .segments([("celsius", "°C"), ("fahrenheit", "°F")],
+                                                        fallback: Locale.current.usesMetricSystem ? "celsius" : "fahrenheit")),
+                              FieldSpec(path: "refreshInterval", label: "Refresh every (s)", kind: .number(placeholder: "5"))]),
         ItemTypeInfo(type: "network", name: "Network Speed", symbol: "arrow.up.arrow.down", category: "Status", defaults: ["flip": .bool(true)],
                      fields: [FieldSpec(path: "flip", label: "Upload on top", kind: .toggle(default: false)),
                               FieldSpec(path: "units", label: "Units", kind: .choice(["dynamic", "B/s", "KB/s", "MB/s", "GB/s"]))]),
@@ -641,6 +919,12 @@ enum ItemCatalog {
                               FieldSpec(path: "animate", label: "Animate while charging", kind: .toggle(default: true)),
                               FieldSpec(path: "tapToCycle", label: "Tap to show time remaining", kind: .toggle(default: true)),
                               FieldSpec(path: "lowThreshold", label: "Low battery warning at (%)", kind: .number(placeholder: "20"))]),
+        ItemTypeInfo(type: "bluetooth", name: "Bluetooth Batteries", symbol: "headphones", category: "Status", defaults: [:],
+                     fields: [FieldSpec(path: "design", label: "Design", kind: .choice(["today", "rings", "row", "bars", "charging"]),
+                                        help: "Today: icon and level · Rings: the icon in a ring filled to its level · Row: every device, a dot each · Bars: a level bar per battery · Charging: today, with a bolt while charging"),
+                              FieldSpec(path: "showLowest", label: "Show the lowest level on the key", kind: .toggle(default: true),
+                                        help: "A tap lists every device's level"),
+                              FieldSpec(path: "refreshInterval", label: "Refresh every (s)", kind: .number(placeholder: "300"))]),
         ItemTypeInfo(type: "weather", name: "Weather", symbol: "cloud.sun", category: "Status", defaults: [:],
                      fields: [FieldSpec(path: "api_key", label: "OpenWeatherMap API key", kind: .text(placeholder: "required")),
                               FieldSpec(path: "units", label: "Units", kind: .choice(["metric", "imperial"])),
@@ -659,12 +943,62 @@ enum ItemCatalog {
         ItemTypeInfo(type: "pomodoro", name: "Pomodoro", symbol: "timer", category: "Status", defaults: [:],
                      fields: [FieldSpec(path: "workTime", label: "Work (s)", kind: .number(placeholder: "1500")),
                               FieldSpec(path: "restTime", label: "Rest (s)", kind: .number(placeholder: "600"))]),
+        ItemTypeInfo(type: "timer", name: "Timer", symbol: "timer", category: "Status", defaults: [:],
+                     fields: [FieldSpec(path: "design", label: "Design",
+                                        kind: .segments([("today", "Ring"), ("quiet", "Quiet")], fallback: "today"),
+                                        help: "Ring: an icon, and a ring with the time while running · Quiet: just the time"),
+                              FieldSpec(path: "presets", label: "Lengths", kind: .text(placeholder: "5, 10, 15, 25, 45"),
+                                        help: "Minutes, separated by commas"),
+                              FieldSpec(path: "stopwatch", label: "Offer a stopwatch", kind: .toggle(default: true))]),
+        ItemTypeInfo(type: "claude", name: "Claude Code", symbol: ItemGlyph.claude, category: "Status", defaults: [:],
+                     fields: [FieldSpec(path: "design", label: "Design",
+                                        kind: .segments([("wide", "Wide"), ("compact", "Compact")], fallback: "wide"),
+                                        help: "Wide shows what Claude is doing; compact only the mascot and time"),
+                              FieldSpec(path: "usageFrom", label: "Plan usage from",
+                                        kind: .segments([("cli", "Claude Code"), ("desktop", "Claude app")], fallback: "cli"),
+                                        help: "They can be logged in to different accounts"),
+                              FieldSpec(path: "openWhenNeeded", label: "Open when Claude needs you", kind: .toggle(default: true),
+                                        help: "Shows Yes and No while Claude asks for permission"),
+                              FieldSpec(path: "runCommands", label: "Run slash commands right away", kind: .toggle(default: false),
+                                        help: "Off: the command is typed and you press Return")]),
 
         // System
         simple("dnd", "Do Not Disturb", "moon.fill", "System"),
+        ItemTypeInfo(type: "caffeinate", name: "Caffeinate", symbol: "cup.and.saucer.fill", category: "System", defaults: [:],
+                     fields: [FieldSpec(path: "design", label: "Design",
+                                        kind: .segments([("today", "Cup"), ("timeLeft", "Time left"), ("choose", "Choose")], fallback: "today"),
+                                        help: "Cup: fills while on · Time left: shows and drains the time left · Choose: a tap picks how long, a hold stays on"),
+                              FieldSpec(path: "display", label: "Keep the screen on", kind: .toggle(default: true),
+                                        help: "Off: only the Mac stays awake"),
+                              FieldSpec(path: "minutes", label: "Turn off after", kind: .number(placeholder: "Never"),
+                                        help: "Minutes; not used by Choose")]),
         simple("nightShift", "Night Shift", "sun.haze", "System"),
         simple("darkMode", "Dark Mode", "circle.lefthalf.filled", "System"),
         simple("inputsource", "Input Source", "globe", "System"),
+        ItemTypeInfo(type: "clipboard", name: "Clipboard History", symbol: "doc.on.clipboard", category: "System", defaults: [:],
+                     fields: [FieldSpec(path: "count", label: "Show the last", kind: .number(placeholder: "8"),
+                                        help: "Copies, up to 20"),
+                              FieldSpec(path: "paste", label: "Paste when tapped", kind: .toggle(default: true),
+                                        help: "Off: only copies it"),
+                              FieldSpec(path: "hand", label: "Opens from",
+                                        kind: .segments([("auto", "Key's side"), ("left", "Left"), ("right", "Right")], fallback: "auto"),
+                                        help: "End of the bar the copies and ✕ sit at")]),
+        ItemTypeInfo(type: "screenshot", name: "Screenshot", symbol: "camera.viewfinder", category: "System", defaults: [:],
+                     fields: [FieldSpec(path: "tap", label: "Tap", kind: .segments(ItemCatalog.screenshotModes, fallback: "toolbar"),
+                                        help: "Toolbar opens macOS's Screenshot controls",
+                                        section: "Capture"),
+                              FieldSpec(path: "hold", label: "Hold", kind: .segments(ItemCatalog.screenshotModes, fallback: "area"),
+                                        section: "Capture"),
+                              FieldSpec(path: "saveTo", label: "Save to",
+                                        kind: .segments([("clipboard", "Clipboard"), ("file", "File"), ("preview", "Preview")], fallback: "clipboard"),
+                                        help: "For area, window and screen; the toolbar has its own Options", section: "Capture"),
+                              FieldSpec(path: "delay", label: "Delay",
+                                        kind: .segments([("0", "None"), ("5", "5 s"), ("10", "10 s")], fallback: "0"),
+                                        help: "Before an area, window or screen capture", section: "Capture"),
+                              FieldSpec(path: "sound", label: "Shutter sound", kind: .toggle(default: true), section: "Capture"),
+                              FieldSpec(path: "nativeBar", label: "Hide the bar while taking a screenshot",
+                                        kind: .toggle(default: true),
+                                        help: "So macOS's own screenshot controls show on the Touch Bar", section: "Touch Bar")]),
         simple("sleep", "Sleep", "powersleep", "System"),
         simple("displaySleep", "Display Sleep", "display", "System"),
         ItemTypeInfo(type: "dock", name: "Dock", symbol: "dock.rectangle", category: "System", defaults: [:],
@@ -686,12 +1020,22 @@ enum ItemCatalog {
                               FieldSpec(path: "autoClose", label: "Auto-close after (s)", kind: .number(placeholder: "never"))]),
         ItemTypeInfo(type: "cluster", name: "Group", symbol: "rectangle.split.3x1", category: "Containers",
                      defaults: ["itemWidth": .number(40)],
-                     fields: [FieldSpec(path: "dividers", label: "Dividers between items", kind: .toggle(default: false)),
-                              FieldSpec(path: "itemWidth", label: "Minimum item width", kind: .number(placeholder: "Automatic")),
-                              FieldSpec(path: "spacing", label: "Space between items", kind: .number(placeholder: "0")),
-                              FieldSpec(path: "padding", label: "Padding at the ends", kind: .number(placeholder: "Automatic"))]),
+                     fields: ItemCatalog.rowLayout(spacingPlaceholder: "0", paddingPlaceholder: "Automatic", section: "Layout")),
         ItemTypeInfo(type: "group", name: "Folder", symbol: "folder", category: "Containers",
                      defaults: ["symbol": .string("folder.fill")], fields: []),
+        // Starts empty, like the other containers: drop items on it to fill its first card.
+        ItemTypeInfo(type: "cards", name: "Cards", symbol: "rectangle.stack", category: "Containers",
+                     defaults: ["cornerRadius": .number(8), "cards": .array([])],
+                     fields: [FieldSpec(path: "direction", label: "Cards behind",
+                                        kind: .segments([("across", "Right"), ("up", "Below"), ("down", "Above")], fallback: "across"),
+                                        section: "Changing cards"),
+                              FieldSpec(path: "loop", label: "Wrap around", kind: .toggle(default: false), section: "Changing cards"),
+                              FieldSpec(path: "remember", label: "Reopen on the last card", kind: .toggle(default: true),
+                                        help: "Across app switches and restarts", section: "Changing cards"),
+                              FieldSpec(path: "rotate", label: "Turn to next card", kind: .number(placeholder: "Never"),
+                                        help: "After inactive for (seconds)", section: "Changing cards")]
+                         + [ItemCatalog.rowAlignment(section: "Each card's row")]
+                         + ItemCatalog.rowLayout(spacingPlaceholder: "8", paddingPlaceholder: "8", section: "Each card's row")),
         simple("close", "Close Folder", "chevron.left", "Containers"),
 
         // Other
@@ -704,6 +1048,23 @@ enum ItemCatalog {
                               FieldSpec(path: "sourceApple.inline", label: "AppleScript", kind: .multiline)]),
         simple("exitTouchbar", "Exit Stripe Bar", "xmark.circle", "Other"),
     ]
+
+    /// How a group, or a deck's cards, lay out their row of items.
+    private static func rowLayout(spacingPlaceholder: String, paddingPlaceholder: String, section: String) -> [FieldSpec] {
+        [FieldSpec(path: "dividers", label: "Lines between items", kind: .toggle(default: false), section: section),
+         FieldSpec(path: "itemWidth", label: "Minimum item width", kind: .number(placeholder: "Automatic"),
+                   help: "Points", section: section),
+         FieldSpec(path: "spacing", label: "Gap between items", kind: .number(placeholder: spacingPlaceholder), help: "Points",
+                   section: section),
+         FieldSpec(path: "padding", label: "Space at the ends", kind: .number(placeholder: paddingPlaceholder), help: "Points",
+                   section: section)]
+    }
+
+    /// Where a card's row sits on it.
+    private static func rowAlignment(section: String) -> FieldSpec {
+        FieldSpec(path: "alignment", label: "Alignment",
+                  kind: .segments([("left", "Left"), ("center", "Middle"), ("right", "Right")], fallback: "center"), section: section)
+    }
 
     private static func simple(_ type: String, _ name: String, _ symbol: String, _ category: String,
                                defaults: [String: JSONValue] = [:]) -> ItemTypeInfo {
@@ -726,7 +1087,41 @@ enum ItemCatalog {
                                 "items": .array(types.map { .object(["type": .string($0)]) })])
     }
 
+    /// A ready-made filling for an empty group or deck. Offered in its inspector
+    /// while it's empty; a new one never starts with it.
+    struct Starter {
+        let name: String
+        /// Item types: for a group a single list, for a deck one list per card.
+        let cards: [[String]]
+    }
+
+    /// Everyday setups built only from built-in items, so they work as soon as they're added.
+    static func starters(for type: String) -> [Starter] {
+        switch type {
+        case "cluster":
+            return [Starter(name: "Media", cards: [["previous", "play", "next"]]),
+                    Starter(name: "Brightness", cards: [["brightnessDown", "brightnessUp"]]),
+                    Starter(name: "Volume", cards: [["volumeDown", "mute", "volumeUp"]])]
+        case "cards":
+            return [Starter(name: "Media, then toggles", cards: [["previous", "play", "next"], ["dnd", "darkMode", "nightShift"]]),
+                    Starter(name: "System", cards: [["cpu", "gpu"], ["network"], ["battery"]]),
+                    Starter(name: "Display", cards: [["brightnessDown", "brightnessUp"], ["illuminationDown", "illuminationUp"],
+                                                     ["nightShift", "darkMode"]])]
+        default:
+            return []
+        }
+    }
+
+    /// One card in a deck. Not in the library: cards are added from their deck.
+    static let card = ItemTypeInfo(type: "card", name: "Card", symbol: "rectangle", category: "Containers", defaults: [:],
+                                   fields: [FieldSpec(path: "title", label: "Name", kind: .text(placeholder: "Card"),
+                                                      help: "Shown only in Settings")]
+                                       // Unset, each falls back to the deck's (the inspector shows its value).
+                                       + [rowAlignment(section: "Layout")]
+                                       + rowLayout(spacingPlaceholder: "8", paddingPlaceholder: "8", section: "Layout"))
+
     static func info(for type: String) -> ItemTypeInfo {
+        if type == "card" { return card }
         return all.first { $0.type == type }
             ?? ItemTypeInfo(type: type, name: type, symbol: "questionmark.square", category: "Other", defaults: [:], fields: [])
     }
@@ -742,7 +1137,7 @@ enum ItemCatalog {
         var fields = info.template ?? info.defaults
         fields["type"] = fields["type"] ?? .string(type)
         if align != "center" { fields["align"] = .string(align) }
-        if info.isContainer, fields["items"] == nil {
+        if info.isContainer, fields["items"] == nil, type != "cards" {
             fields["items"] = .array([])
         }
         return EditorItem(fields: fields, document: document)

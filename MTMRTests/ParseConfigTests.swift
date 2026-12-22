@@ -1,82 +1,71 @@
-import XCTest
+import Foundation
+import Testing
 
-class ParseConfig: XCTestCase {
-    func testButtonNoAction() {
-        let buttonNoActionFixture = """
+@Suite struct ParseConfig {
+    @Test func buttonNoAction() throws {
+        let result = try JSONDecoder().decode([BarItemDefinition].self, from: Data("""
             [  { "type": "staticButton",  "title": "Pew" } ]
-        """.data(using: .utf8)!
-        let result = try? JSONDecoder().decode([BarItemDefinition].self, from: buttonNoActionFixture)
-        guard case .staticButton("Pew")? = result?.first?.type else {
-            XCTFail()
-            return
-        }
-        guard result?.first?.actions.count == 0 else {
-            XCTFail()
-            return
-        }
+        """.utf8))
+        guard case .staticButton("Pew")? = result.first?.type else { Issue.record("not a button"); return }
+        #expect(result.first?.actions.count == 0)
     }
 
-    func testButtonKeyCodeAction() {
-        let buttonKeycodeFixture = """
+    @Test func buttonKeyCodeAction() throws {
+        let result = try JSONDecoder().decode([BarItemDefinition].self, from: Data("""
             [  { "type": "staticButton",  "title": "Pew", "actions": [ { "trigger": "singleTap", "action": "hidKey", "keycode": 123 } ] } ]
-        """.data(using: .utf8)!
-        let result = try? JSONDecoder().decode([BarItemDefinition].self, from: buttonKeycodeFixture)
-        guard case .staticButton("Pew")? = result?.first?.type else {
-            XCTFail()
-            return
-        }
-        guard case .hidKey(keycode: 123)? = result?.first?.actions.filter({ $0.trigger == .singleTap }).first?.value else {
-            XCTFail()
-            return
+        """.utf8))
+        guard case .staticButton("Pew")? = result.first?.type else { Issue.record("not a button"); return }
+        guard case .hidKey(keycode: 123)? = result.first?.actions.first(where: { $0.trigger == .singleTap })?.value else {
+            Issue.record("no hidKey action"); return
         }
     }
-    
-    func testButtonKeyCodeLegacyAction() {
-        let buttonKeycodeFixture = """
+
+    @Test func buttonKeyCodeLegacyAction() throws {
+        let result = try JSONDecoder().decode([BarItemDefinition].self, from: Data("""
             [  { "type": "staticButton",  "title": "Pew", "action": "hidKey", "keycode": 123 } ]
-        """.data(using: .utf8)!
-        let result = try? JSONDecoder().decode([BarItemDefinition].self, from: buttonKeycodeFixture)
-        guard case .staticButton("Pew")? = result?.first?.type else {
-            XCTFail()
-            return
-        }
-        guard case .hidKey(keycode: 123)? = result?.first?.legacyAction else {
-            XCTFail()
-            return
-        }
+        """.utf8))
+        guard case .staticButton("Pew")? = result.first?.type else { Issue.record("not a button"); return }
+        guard case .hidKey(keycode: 123)? = result.first?.legacyAction else { Issue.record("no legacy action"); return }
     }
 
-    func testPredefinedItem() {
-        let buttonKeycodeFixture = """
+    @Test func predefinedItem() throws {
+        let result = try JSONDecoder().decode([BarItemDefinition].self, from: Data("""
             [  { "type": "escape" } ]
-        """.data(using: .utf8)!
-        let result = try? JSONDecoder().decode([BarItemDefinition].self, from: buttonKeycodeFixture)
-        guard case .staticButton("esc")? = result?.first?.type else {
-            XCTFail()
-            return
-        }
-        guard case .keyPress(keycode: 53)? = result?.first?.actions.filter({ $0.trigger == .singleTap }).first?.value else {
-            XCTFail()
-            return
+        """.utf8))
+        guard case .staticButton("esc")? = result.first?.type else { Issue.record("not esc"); return }
+        guard case .keyPress(keycode: 53)? = result.first?.actions.first(where: { $0.trigger == .singleTap })?.value else {
+            Issue.record("no keyPress 53"); return
         }
     }
 
-    func testExtendedWidthForPredefinedItem() {
-        let buttonKeycodeFixture = """
-            [  { "type": "escape", "width": 110}, ]
-        """.data(using: .utf8)!
-        let result = try? JSONDecoder().decode([BarItemDefinition].self, from: buttonKeycodeFixture)
-        guard case .staticButton("esc")? = result?.first?.type else {
-            XCTFail()
-            return
+    @Test func extendedWidthForPredefinedItem() throws {
+        let result = try JSONDecoder().decode([BarItemDefinition].self, from: Data("""
+            [  { "type": "escape", "width": 110} ]
+        """.utf8))
+        guard case .staticButton("esc")? = result.first?.type else { Issue.record("not esc"); return }
+        guard case .keyPress(keycode: 53)? = result.first?.actions.first(where: { $0.trigger == .singleTap })?.value else {
+            Issue.record("no keyPress 53"); return
         }
-        guard case .keyPress(keycode: 53)? = result?.first?.actions.filter({ $0.trigger == .singleTap }).first?.value else {
-            XCTFail()
-            return
-        }
-        guard case .width(110)? = result?.first?.additionalParameters[.width] else {
-            XCTFail()
-            return
-        }
+        guard case .width(110)? = result.first?.additionalParameters[.width] else { Issue.record("no width"); return }
+    }
+
+    @Test func cards() throws {
+        let result = try JSONDecoder().decode([BarItemDefinition].self, from: Data("""
+            [ { "type": "cards", "loop": true, "width": 120,
+                "cards": [ [ { "type": "staticButton", "title": "A" } ], [ { "type": "cpu" }, { "type": "battery" } ] ] } ]
+        """.utf8))
+        guard case let .cards(cards, options)? = result.first?.type else { Issue.record("not cards"); return }
+        #expect(cards.map { $0.items.count } == [1, 2])
+        #expect(options.loop)
+        guard case .width(120)? = result.first?.additionalParameters[.width] else { Issue.record("no width"); return }
+    }
+
+    @Test func cardsDefaults() throws {
+        let result = try JSONDecoder().decode([BarItemDefinition].self, from: Data("""
+            [ { "type": "cards" } ]
+        """.utf8))
+        guard case let .cards(cards, options)? = result.first?.type else { Issue.record("not cards"); return }
+        #expect(cards.isEmpty)
+        #expect(!options.loop)
     }
 }

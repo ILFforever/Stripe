@@ -4,17 +4,25 @@
 //
 //  Created by Daniel Apatin on 18.04.2018.
 //  Copyright © 2018 Anton Palgunov. All rights reserved.
+//
+//  The running apps and the ones kept in it, like the Dock. A tap switches to
+//  an app, a hold keeps it (or lets it go), and a longer hold quits it.
+//
+//    { "type": "dock", "autoResize": true, "filter": "^(Safari|Mail)$" }
+//
+//  "filter": a regular expression app names must match. "autoResize": as wide
+//  as its apps, rather than scrolling in the room it's given.
+//
 
 import Cocoa
 
-class AppScrubberTouchBarItem: NSCustomTouchBarItem {
-    private var scrollView = NSScrollView()
+class AppScrubberTouchBarItem: NSCustomTouchBarItem, TearDownable {
+    private let scrollView = NSScrollView()
     /// With autoResize, the apps sit in a plain row instead, sized to fit them.
     /// A scroll view inside the bar's scrolling middle would take every swipe
     /// that lands on it, so the bar could never scroll back past it.
     private let row = NSView()
-    private var autoResize: Bool = false
-    private var widthConstraint: NSLayoutConstraint?
+    private let autoResize: Bool
     private let filter: NSRegularExpression?
     /// The look it was built with, for the app keys it makes later.
     private let theme = Theme.current
@@ -22,17 +30,13 @@ class AppScrubberTouchBarItem: NSCustomTouchBarItem {
     private var persistentAppIdentifiers: [String] = []
     private var runningAppsIdentifiers: [String] = []
 
-    private var frontmostApplicationIdentifier: String? {
-        return NSWorkspace.shared.frontmostApplication?.bundleIdentifier
-    }
-
     private var applications: [DockItem] = []
     private var items: [DockBarItem] = []
 
     init(identifier: NSTouchBarItem.Identifier, autoResize: Bool = false, filter: NSRegularExpression? = nil) {
         self.filter = filter
-        super.init(identifier: identifier)
         self.autoResize = autoResize
+        super.init(identifier: identifier)
         view = autoResize ? row : scrollView
         // Neither has a height of its own; inside a folder nothing else gives it one.
         view.heightAnchor.constraint(equalToConstant: ItemStyle.barHeight).isActive = true
@@ -49,17 +53,21 @@ class AppScrubberTouchBarItem: NSCustomTouchBarItem {
         fatalError("init(coder:) has not been implemented")
     }
 
-    @objc func hardReloadItems() {
-        applications = launchedApplications()
-        applications += getDockPersistentAppsList()
+    func tearDown() {
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
+    }
+
+    /// An app started or quit: the row again, with every app's key.
+    @objc private func hardReloadItems() {
+        applications = launchedApplications() + persistentApplications()
         reloadData()
         softReloadItems()
-        updateSize()
     }
-    
-    @objc func softReloadItems() {
-        let frontMostAppId = self.frontmostApplicationIdentifier
-        let runningAppsIds = NSWorkspace.shared.runningApplications.map { $0.bundleIdentifier }
+
+    /// Another app came to the front: only the marks change.
+    @objc private func softReloadItems() {
+        let frontMostAppId = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+        let runningAppsIds = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
         for barItem in items {
             let bundleId = barItem.dockItem.bundleIdentifier
             barItem.isRunning = runningAppsIds.contains(bundleId)
@@ -67,11 +75,7 @@ class AppScrubberTouchBarItem: NSCustomTouchBarItem {
         }
     }
     
-    func updateSize() {
-        // A plain row (autoResize) takes its apps' width by itself.
-    }
-    
-    func reloadData() {
+    private func reloadData() {
         items = applications.map { self.createAppButton(for: $0) }
         let stackView = NSStackView(views: items.compactMap { $0.view })
         stackView.spacing = 1
@@ -92,7 +96,7 @@ class AppScrubberTouchBarItem: NSCustomTouchBarItem {
         stackView.scroll(visibleRect.origin)
     }
 
-    public func createAppButton(for app: DockItem) -> DockBarItem {
+    private func createAppButton(for app: DockItem) -> DockBarItem {
         let outer = Theme.building
         Theme.building = theme
         defer { Theme.building = outer }
@@ -106,19 +110,15 @@ class AppScrubberTouchBarItem: NSCustomTouchBarItem {
                 self?.handleHalfLongPress(item: app)
             }
         ])
-        item.killAppClosure = {[weak self] in
-            self?.handleLongPress(item: app)
-        }
-        
+        item.killAppClosure = { [weak self] in self?.handleLongPress(item: app) }
         return item
     }
     
-    public func switchToApp(app: DockItem) {
-        let bundleIdentifier = app.bundleIdentifier
-        if bundleIdentifier!.contains("file://") {
-            NSWorkspace.shared.openFile(bundleIdentifier!.replacingOccurrences(of: "file://", with: ""))
+    private func switchToApp(app: DockItem) {
+        if app.bundleIdentifier.contains("file://") {
+            NSWorkspace.shared.openFile(app.bundleIdentifier.replacingOccurrences(of: "file://", with: ""))
         } else {
-            NSWorkspace.shared.launchApplication(withBundleIdentifier: bundleIdentifier!, options: [.default], additionalEventParamDescriptor: nil, launchIdentifier: nil)
+            NSWorkspace.shared.launchApplication(withBundleIdentifier: app.bundleIdentifier, options: [.default], additionalEventParamDescriptor: nil, launchIdentifier: nil)
         }
         softReloadItems()
 
@@ -127,7 +127,7 @@ class AppScrubberTouchBarItem: NSCustomTouchBarItem {
         // in Mission control settings
     }
     
-    //todo
+    /// Quits the app, by force if it won't.
     private func handleLongPress(item: DockItem) {
         if let pid = item.pid, let app = NSRunningApplication(processIdentifier: pid) {
             if !app.terminate() {
@@ -137,6 +137,7 @@ class AppScrubberTouchBarItem: NSCustomTouchBarItem {
         }
     }
     
+    /// Keeps the app in the row when it isn't running, or stops keeping it.
     private func handleHalfLongPress(item: DockItem) {
         if let index = self.persistentAppIdentifiers.firstIndex(of: item.bundleIdentifier) {
             persistentAppIdentifiers.remove(at: index)
@@ -170,49 +171,42 @@ class AppScrubberTouchBarItem: NSCustomTouchBarItem {
         return returnable
     }
 
-    public func getIcon(forBundleIdentifier bundleIdentifier: String? = nil, orPath path: String? = nil) -> NSImage {
-        if let bundleIdentifier = bundleIdentifier, let appPath = NSWorkspace.shared.absolutePathForApplication(withBundleIdentifier: bundleIdentifier) {
+    private func getIcon(forBundleIdentifier bundleIdentifier: String) -> NSImage {
+        if let appPath = NSWorkspace.shared.absolutePathForApplication(withBundleIdentifier: bundleIdentifier) {
             return NSWorkspace.shared.icon(forFile: appPath)
-        }
-
-        if let path = path {
-            return NSWorkspace.shared.icon(forFile: path)
         }
 
         let genericIcon = NSImage(contentsOfFile: "/System/Library/CoreServices/CoreTypes.bundle/Contents/Resources/GenericDocumentIcon.icns")
         return genericIcon ?? NSImage(size: .zero)
     }
 
-    public func getDockPersistentAppsList() -> [DockItem] {
-        var returnable: [DockItem] = []
-
-        for bundleIdentifier in persistentAppIdentifiers {
-            if !runningAppsIdentifiers.contains(bundleIdentifier) {
-                let dockItem = DockItem(bundleIdentifier: bundleIdentifier, icon: getIcon(forBundleIdentifier: bundleIdentifier))
-                returnable.append(dockItem)
-            }
+    /// The kept apps that aren't running.
+    private func persistentApplications() -> [DockItem] {
+        persistentAppIdentifiers.filter { !runningAppsIdentifiers.contains($0) }.map {
+            DockItem(bundleIdentifier: $0, icon: getIcon(forBundleIdentifier: $0), pid: nil)
         }
-
-        return returnable
     }
 }
 
-public class DockItem: NSObject {
-    var bundleIdentifier: String!, icon: NSImage!, pid: Int32!
-
-    convenience init(bundleIdentifier: String, icon: NSImage, pid: Int32? = nil) {
-        self.init()
-        self.bundleIdentifier = bundleIdentifier
-        self.icon = icon
-        self.pid = pid
-    }
+struct DockItem {
+    let bundleIdentifier: String
+    let icon: NSImage
+    /// Nil when it isn't running.
+    let pid: pid_t?
 }
 
 private let iconWidth = 32.0
 class DockBarItem: CustomButtonTouchBarItem {
-    let dotView = NSView(frame: .zero)
+    override var spokenLabel: String {
+        NSWorkspace.shared.urlForApplication(withBundleIdentifier: dockItem.bundleIdentifier)
+            .map { FileManager.default.displayName(atPath: $0.path) } ?? dockItem.bundleIdentifier
+    }
+    override var spokenReading: String? { nil }
+    override var spokenState: String? { isFrontmost ? "in front" : isRunning ? "running" : nil }
+
+    private let dotView = NSView(frame: .zero)
     let dockItem: DockItem
-    fileprivate var killGestureRecognizer: LongPressGestureRecognizer!
+    private lazy var killGestureRecognizer = LongPressGestureRecognizer(target: self, action: #selector(firePanGestureRecognizer))
     var killAppClosure: () -> Void = { }
     
     var isRunning = false {
@@ -232,27 +226,26 @@ class DockBarItem: CustomButtonTouchBarItem {
         super.init(identifier: .init(app.bundleIdentifier), title: "")
         dotView.wantsLayer = true
         // Stripe: the frontmost app sits on a lit tile.
-        if theme.stripeWidgets { style.activeBackground = NSColor(white: 1, alpha: 0.14) }
+        if theme.stripeWidgets { style.activeBackground = theme.chrome.keyFill }
 
         image = app.icon
         image?.size = NSSize(width: iconWidth, height: iconWidth)
 
-        killGestureRecognizer = LongPressGestureRecognizer(target: self, action: #selector(firePanGestureRecognizer))
         killGestureRecognizer.allowedTouchTypes = .direct
         killGestureRecognizer.recognizeTimeout = 1.5
         killGestureRecognizer.minimumPressDuration = 1.5
         killGestureRecognizer.isEnabled = isRunning
         
-        self.finishViewConfiguration = { [weak self] in
-            guard let selfie = self else { return }
-            selfie.dotView.layer?.cornerRadius = 1.5
-            selfie.view.addSubview(selfie.dotView)
-            selfie.redrawDotView()
-            selfie.view.addGestureRecognizer(selfie.killGestureRecognizer)
+        finishViewConfiguration = { [weak self] in
+            guard let self = self else { return }
+            self.dotView.layer?.cornerRadius = 1.5
+            self.view.addSubview(self.dotView)
+            self.redrawDotView()
+            self.view.addGestureRecognizer(self.killGestureRecognizer)
         }
     }
     
-    func redrawDotView() {
+    private func redrawDotView() {
         dotView.layer?.backgroundColor = isRunning ? NSColor.white.cgColor : NSColor.clear.cgColor
         if theme.stripeWidgets {
             // Stripe: a round dot under every running app, the frontmost one included.
@@ -266,7 +259,7 @@ class DockBarItem: CustomButtonTouchBarItem {
         dotView.setFrameOrigin(NSPoint(x: 18.0 - Double(dotView.frame.size.width) / 2.0, y: iconWidth - 5))
     }
     
-    @objc func firePanGestureRecognizer() {
+    @objc private func firePanGestureRecognizer() {
         self.killAppClosure()
     }
     

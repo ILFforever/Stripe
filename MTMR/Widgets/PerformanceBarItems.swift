@@ -20,6 +20,18 @@ extension CustomButtonTouchBarItem {
         actions.append(ItemAction(trigger: .singleTap) { PerformancePanel.shared.open(options: options) })
     }
 
+    /// MTMR's look for a load: the figure in yellow when busy, on a yellow key when very busy.
+    func showLoad(_ percent: Double, format: String) {
+        let title = NSMutableAttributedString(attributedString: String(format: format, percent).defaultTouchbarAttributedString)
+        if let color: NSColor = percent > 70 ? .black : percent > 30 ? .yellow : nil {
+            title.addAttribute(.foregroundColor, value: color, range: NSRange(location: 0, length: title.length))
+        }
+        attributedTitle = title
+        // Changing the background rebuilds the key; only do it when it changes.
+        let background: NSColor? = percent > 70 ? .yellow : nil
+        if backgroundColor != background { backgroundColor = background }
+    }
+
     func opensActivityMonitor() {
         actions.append(ItemAction(trigger: .longTap) {
             if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.ActivityMonitor") {
@@ -30,7 +42,10 @@ extension CustomButtonTouchBarItem {
 }
 
 final class GPUBarItem: CustomButtonTouchBarItem, TearDownable {
-    private var timer: Timer?
+    override class var spokenName: String? { "GPU" }
+
+    private var timer: RepeatingTimer?
+    private var statsUse: PerformanceStats.Use?
 
     init(identifier: NSTouchBarItem.Identifier, refreshInterval: TimeInterval, panel: PerformancePanelOptions) {
         super.init(identifier: identifier, title: "")
@@ -38,8 +53,8 @@ final class GPUBarItem: CustomButtonTouchBarItem, TearDownable {
         image = NSImage(systemSymbolName: "cube", accessibilityDescription: "GPU")
         opensActivityMonitor()
         opensPerformancePanel(panel)
-        PerformanceStats.shared.start()
-        timer = Timer.scheduledTimer(withTimeInterval: max(refreshInterval, PerformanceStats.interval), repeats: true) { [weak self] _ in
+        statsUse = PerformanceStats.shared.use()
+        timer = RepeatingTimer(interval: max(refreshInterval, PerformanceStats.interval), tolerance: 0.5) { [weak self] in
             self?.refresh()
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in self?.refresh() }
@@ -54,20 +69,13 @@ final class GPUBarItem: CustomButtonTouchBarItem, TearDownable {
             title = "—"
             return
         }
-        // Like the CPU item: yellow when busy, a yellow key when very busy.
-        let title = NSMutableAttributedString(attributedString: String(format: "%.0f%%", usage).defaultTouchbarAttributedString)
-        let color: NSColor? = usage > 70 ? .black : usage > 30 ? .yellow : nil
-        if let color = color {
-            title.addAttribute(.foregroundColor, value: color, range: NSRange(location: 0, length: title.length))
-        }
-        attributedTitle = title
-        let background: NSColor? = usage > 70 ? .yellow : nil
-        if backgroundColor != background { backgroundColor = background }
+        showLoad(usage, format: "%.0f%%")
     }
 
     func tearDown() {
         timer?.invalidate()
         timer = nil
+        statsUse = nil
     }
 }
 
@@ -90,9 +98,16 @@ final class PerformanceBarItem: CustomButtonTouchBarItem, TearDownable {
         }
     }
 
+    override class var spokenName: String? { "CPU and GPU" }
+    override var spokenReading: String? {
+        let stats = PerformanceStats.shared
+        return String(format: "CPU %.0f%%", stats.cpu) + (stats.gpu.map { String(format: ", GPU %.0f%%", $0.utilization) } ?? "")
+    }
+
     private let design: Design
     private let palette: PerformancePalette
-    private var timer: Timer?
+    private var timer: RepeatingTimer?
+    private var statsUse: PerformanceStats.Use?
 
     private static let labelFont = NSFont.systemFont(ofSize: 8, weight: .semibold)
     private static let valueFont = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .semibold)
@@ -107,11 +122,11 @@ final class PerformanceBarItem: CustomButtonTouchBarItem, TearDownable {
         pictureView.translatesAutoresizingMaskIntoConstraints = false
         opensActivityMonitor()
         opensPerformancePanel(panel)
-        PerformanceStats.shared.start()
+        statsUse = PerformanceStats.shared.use()
         refresh()
         // Once the first CPU figure is in (PerformanceStats.start).
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { [weak self] in self?.refresh() }
-        timer = Timer.scheduledTimer(withTimeInterval: PerformanceStats.interval, repeats: true) { [weak self] _ in
+        timer = RepeatingTimer(interval: PerformanceStats.interval, tolerance: 0.5) { [weak self] in
             self?.refresh()
         }
     }
@@ -156,9 +171,7 @@ final class PerformanceBarItem: CustomButtonTouchBarItem, TearDownable {
     private static let sidePadding: CGFloat = 10
 
     private static func icon(_ symbol: String, color: NSColor) -> NSImage? {
-        NSImage(systemSymbolName: symbol, accessibilityDescription: "CPU and GPU")?
-            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 15, weight: .regular)
-                .applying(NSImage.SymbolConfiguration(paletteColors: [color])))
+        NSImage.symbol(symbol, size: 15, color: color)
     }
 
     /// The picture is drawn here, so the key doesn't draw the Look's icon itself.
@@ -219,7 +232,7 @@ final class PerformanceBarItem: CustomButtonTouchBarItem, TearDownable {
             let line = NSMutableAttributedString()
             let color = figureColor ?? palette.color(cpu: isCPU, value: value)
             let labelColor = palette.tintedLabels ? (isCPU ? palette.cpu : palette.gpu).withAlphaComponent(0.8)
-                : NSColor(white: 1, alpha: 0.55)
+                : StripeReadout.dim
             let label: [NSAttributedString.Key: Any] = [.font: labelFont, .foregroundColor: labelColor]
             let plainFigure = figureColor ?? (palette.colorsPlainFigures ? color : NSColor.white)
             switch design {
@@ -234,10 +247,7 @@ final class PerformanceBarItem: CustomButtonTouchBarItem, TearDownable {
             case .graph:
                 line.append(NSAttributedString(string: name, attributes: label))
                 line.append(space)
-                let meter = NSTextAttachment()
-                meter.image = PerformanceBarItem.meter(value ?? 0, color: color)
-                meter.bounds = NSRect(origin: NSPoint(x: 0, y: 1), size: meterSize)
-                line.append(NSAttributedString(attachment: meter))
+                line.append(StripeReadout.inline(PerformanceBarItem.meter(value ?? 0, color: color), y: 1))
                 line.append(space)
                 line.append(NSAttributedString(string: figure(value), attributes: [.font: valueFont, .foregroundColor: NSColor.white]))
             }
@@ -247,12 +257,9 @@ final class PerformanceBarItem: CustomButtonTouchBarItem, TearDownable {
 
     private static func meter(_ percent: Double, color: NSColor) -> NSImage {
         NSImage(size: meterSize, flipped: false) { rect in
-            NSColor(white: 1, alpha: 0.2).setFill()
-            NSBezierPath(roundedRect: rect, xRadius: 2, yRadius: 2).fill()
-            var filled = rect
-            filled.size.width = max(rect.height, rect.width * CGFloat(min(max(percent, 0), 100) / 100))
-            color.setFill()
-            NSBezierPath(roundedRect: filled, xRadius: 2, yRadius: 2).fill()
+            // A dot even at 0%, so the line always has its color.
+            StripeReadout.drawBar(in: rect, fraction: CGFloat(max(percent / 100, .ulpOfOne)), color: color,
+                                  track: NSColor(white: 1, alpha: 0.2), least: rect.height)
             return true
         }
     }
@@ -260,5 +267,6 @@ final class PerformanceBarItem: CustomButtonTouchBarItem, TearDownable {
     func tearDown() {
         timer?.invalidate()
         timer = nil
+        statsUse = nil
     }
 }

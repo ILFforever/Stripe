@@ -94,16 +94,12 @@ struct PerformancePalette: Equatable {
     /// Figures and meters green, yellow or red by load.
     let heat: Bool
 
-    private static func rgb(_ hex: Int) -> NSColor {
-        NSColor(srgbRed: CGFloat(hex >> 16 & 255) / 255, green: CGFloat(hex >> 8 & 255) / 255, blue: CGFloat(hex & 255) / 255, alpha: 1)
-    }
-
     static let all: [PerformancePalette] = [
-        PerformancePalette(id: "heat", name: "Heat", cpu: rgb(0x64D2FF), gpu: rgb(0xFF9F0A), tintedLabels: false, heat: true),
-        PerformancePalette(id: "sky", name: "Sky", cpu: rgb(0x64D2FF), gpu: rgb(0xFF9F0A), tintedLabels: false, heat: false),
-        PerformancePalette(id: "vivid", name: "Vivid", cpu: rgb(0x0A84FF), gpu: rgb(0xFF375F), tintedLabels: false, heat: false),
-        PerformancePalette(id: "mint", name: "Mint", cpu: rgb(0x63E6BE), gpu: rgb(0xBF5AF2), tintedLabels: false, heat: false),
-        PerformancePalette(id: "neon", name: "Neon", cpu: rgb(0x5AC8FA), gpu: rgb(0xFF2D95), tintedLabels: true, heat: false),
+        PerformancePalette(id: "heat", name: "Heat", cpu: Accent.cyan, gpu: Accent.orange, tintedLabels: false, heat: true),
+        PerformancePalette(id: "sky", name: "Sky", cpu: Accent.cyan, gpu: Accent.orange, tintedLabels: false, heat: false),
+        PerformancePalette(id: "vivid", name: "Vivid", cpu: Accent.blue, gpu: Accent.rgb(0xFF375F), tintedLabels: false, heat: false),
+        PerformancePalette(id: "mint", name: "Mint", cpu: Accent.rgb(0x63E6BE), gpu: Accent.rgb(0xBF5AF2), tintedLabels: false, heat: false),
+        PerformancePalette(id: "neon", name: "Neon", cpu: Accent.rgb(0x5AC8FA), gpu: Accent.rgb(0xFF2D95), tintedLabels: true, heat: false),
     ]
 
     static let standard = all[0]
@@ -115,8 +111,8 @@ struct PerformancePalette: Equatable {
     /// What a figure (or meter) is drawn in: by load under Heat, else the series' color.
     func color(cpu isCPU: Bool, value: Double?) -> NSColor {
         guard heat else { return isCPU ? cpu : gpu }
-        guard let value = value else { return NSColor(white: 1, alpha: 0.6) }
-        return value > 70 ? PerformancePalette.rgb(0xFF453A) : value > 35 ? PerformancePalette.rgb(0xFFD60A) : PerformancePalette.rgb(0x30D158)
+        guard let value = value else { return Theme.current.chrome.secondaryText }
+        return value > 70 ? Accent.red : value > 35 ? Accent.yellow : Accent.green
     }
 
     /// Whether a figure that's otherwise white takes a color (Minimal's figures).
@@ -130,6 +126,8 @@ final class PerformancePanelContent: NSObject {
     private(set) var view: NSView!
 
     private let stats = PerformanceStats.shared
+    /// Keeps the readings coming while the page (or its preview in Settings) exists.
+    private var statsUse: PerformanceStats.Use?
     private let apps = AppCPU()
     private let gpuApps = AppGPU()
     private static let samplingQueue = DispatchQueue(label: "com.ilfforever.stripe.appCPU")
@@ -160,6 +158,7 @@ final class PerformancePanelContent: NSObject {
     private weak var row: NSStackView?
 
     private static let maxApps = 4
+    private static var gray: NSColor { Theme.current.chrome.captionText }
     /// Least important first.
     private static let dropOrder: [PerformancePanelOptions.Tile] = [.apps, .load, .gpuDetail, .memory, .gpuMemory, .cores]
 
@@ -177,6 +176,11 @@ final class PerformancePanelContent: NSObject {
         preferred.priority = .init(500)
         preferred.isActive = true
         graph.heightAnchor.constraint(equalToConstant: 15).isActive = true
+        for (view, label) in [(graph, "Load over the last 2 minutes"), (coreBars, "Load of each core")] as [(NSView, String)] {
+            view.setAccessibilityElement(true)
+            view.setAccessibilityRole(.image)
+            view.setAccessibilityLabel(label)
+        }
 
         var tiles: [NSView] = []
         for tile in options.kind.tiles where options.tiles.contains(tile) {
@@ -195,6 +199,7 @@ final class PerformancePanelContent: NSObject {
                 let tap = NSClickGestureRecognizer(target: self, action: #selector(switchApps))
                 tap.allowedTouchTypes = .direct
                 view.addGestureRecognizer(tap)
+                view.setAccessibilityLabel("Top apps")
                 showAppsCaption()
             }
             tileViews[tile] = view
@@ -203,23 +208,13 @@ final class PerformancePanelContent: NSObject {
         tiles.append(spacer)
         spacer.isHidden = tileViews[.apps] != nil
 
-        let side = options.closeSide ?? .right
-        let back = PanelBackButton(pointing: side, action: onClose)
-        let divider = PanelDivider()
-        let views = side == .left ? [back, divider] + tiles : tiles + [divider, back]
-        let stack = NSStackView(views: views)
-        stack.orientation = .horizontal
-        stack.distribution = .fill
-        stack.spacing = 6
-        stack.setCustomSpacing(4, after: side == .left ? back : divider)
-        stack.edgeInsets = NSEdgeInsets(top: 0, left: 4, bottom: 0, right: 4)
-        stack.setHuggingPriority(.init(1), for: .horizontal)
+        let stack = PanelRow(tiles, back: options.closeSide ?? .right, backGap: 4, onClose: onClose)
         row = stack
         let slab = PanelSlab(content: stack)
         slab.onLayout = { [weak self] in self?.fitTiles() }
         view = slab
 
-        stats.start()
+        statsUse = stats.use()
         if tileViews[.apps] != nil {
             let apps = self.apps, gpuApps = self.gpuApps
             PerformancePanelContent.samplingQueue.async { // baselines
@@ -232,15 +227,15 @@ final class PerformancePanelContent: NSObject {
     /// "LAST 2 MIN · CPU GPU", with the series names in their graph colors.
     private func graphCaption() -> NSTextField {
         let caption = PanelTile.caption()
-        let text = NSMutableAttributedString(string: "LAST 2 MIN", attributes: [.font: caption.font!, .foregroundColor: caption.textColor!])
+        let text = NSMutableAttributedString(string: "LAST 2 MIN", attributes: [.font: PanelTile.captionFont, .foregroundColor: PerformancePanelContent.gray])
         let series: [(String, NSColor)] = [
             graph.showsCPU ? ("CPU", options.palette.cpu) : nil,
             graph.showsGPU ? ("GPU", options.palette.gpu) : nil,
         ].compactMap { $0 }
         if series.count > 1 {
             for (index, (name, color)) in series.enumerated() {
-                text.append(NSAttributedString(string: index == 0 ? " · " : " ", attributes: [.font: caption.font!, .foregroundColor: caption.textColor!]))
-                text.append(NSAttributedString(string: name, attributes: [.font: caption.font!, .foregroundColor: color]))
+                text.append(NSAttributedString(string: index == 0 ? " · " : " ", attributes: [.font: PanelTile.captionFont, .foregroundColor: PerformancePanelContent.gray]))
+                text.append(NSAttributedString(string: name, attributes: [.font: PanelTile.captionFont, .foregroundColor: color]))
             }
         }
         caption.attributedStringValue = text
@@ -277,7 +272,7 @@ final class PerformancePanelContent: NSObject {
         if let clusters = stats.clusterLoads {
             cpuParts.append((String(format: "  P %.0f · E %.0f", clusters.performance, clusters.efficiency), false, nil))
         }
-        cpuValue.attributedStringValue = PerformancePanelContent.text(cpuParts)
+        cpuValue.attributedStringValue = PanelTile.text(cpuParts)
         coreBars.palette = palette
         coreBars.loads = stats.cores
         coreBars.efficiencyCores = stats.efficiencyCores
@@ -296,7 +291,7 @@ final class PerformancePanelContent: NSObject {
         if let memory = gpu?.memoryInUse, options.kind != .gpu {
             gpuParts.append(("  " + PerformancePanelContent.gigabytes(memory), false, nil))
         }
-        gpuValue.attributedStringValue = PerformancePanelContent.text(gpuParts)
+        gpuValue.attributedStringValue = PanelTile.text(gpuParts)
         gpuDetailValue.attributedStringValue = PanelTile.text([
             (gpu?.renderer.map(percent) ?? "—", true), (" · ", false), (gpu?.tiler.map(percent) ?? "—", true),
         ])
@@ -313,8 +308,8 @@ final class PerformancePanelContent: NSObject {
             case .critical: return ("CRITICAL", .systemRed)
             }
         }()
-        let caption = NSMutableAttributedString(string: "MEMORY · ", attributes: [.font: memoryCaption.font!, .foregroundColor: memoryCaption.textColor!])
-        caption.append(NSAttributedString(string: pressure.0, attributes: [.font: memoryCaption.font!, .foregroundColor: pressure.1]))
+        let caption = NSMutableAttributedString(string: "MEMORY · ", attributes: [.font: PanelTile.captionFont, .foregroundColor: PerformancePanelContent.gray])
+        caption.append(NSAttributedString(string: pressure.0, attributes: [.font: PanelTile.captionFont, .foregroundColor: pressure.1]))
         memoryCaption.attributedStringValue = caption
         memoryValue.attributedStringValue = PanelTile.text([
             (String(format: "%.1f", memory.used / 1_073_741_824), true),
@@ -346,11 +341,11 @@ final class PerformancePanelContent: NSObject {
 
     /// "TOP APPS · CPU ⇄" in the series' color, so it reads as switchable.
     private func showAppsCaption() {
-        let caption = NSMutableAttributedString(string: "TOP APPS · ", attributes: [.font: appsCaption.font!, .foregroundColor: appsCaption.textColor!])
+        let caption = NSMutableAttributedString(string: "TOP APPS · ", attributes: [.font: PanelTile.captionFont, .foregroundColor: PerformancePanelContent.gray])
         caption.append(NSAttributedString(string: appsShowGPU ? "GPU" : "CPU", attributes: [
-            .font: appsCaption.font!, .foregroundColor: appsShowGPU ? options.palette.gpu : options.palette.cpu,
+            .font: PanelTile.captionFont, .foregroundColor: appsShowGPU ? options.palette.gpu : options.palette.cpu,
         ]))
-        caption.append(NSAttributedString(string: "  ⇄", attributes: [.font: appsCaption.font!, .foregroundColor: appsCaption.textColor!]))
+        caption.append(NSAttributedString(string: "  ⇄", attributes: [.font: PanelTile.captionFont, .foregroundColor: PerformancePanelContent.gray]))
         appsCaption.attributedStringValue = caption
     }
 
@@ -372,19 +367,7 @@ final class PerformancePanelContent: NSObject {
         }
         let limit = (tileViews[.apps]?.frame.width ?? 300) - 2 * PanelTile.padding
         for app in usage {
-            let entry = NSStackView()
-            entry.orientation = .horizontal
-            entry.spacing = 4
-            if let icon = app.icon {
-                let image = NSImageView(image: icon)
-                image.imageScaling = .scaleProportionallyUpOrDown
-                image.widthAnchor.constraint(equalToConstant: 14).isActive = true
-                image.heightAnchor.constraint(equalToConstant: 14).isActive = true
-                entry.addArrangedSubview(image)
-            }
-            let value = PanelTile.value()
-            value.attributedStringValue = PanelTile.text([(String(format: "%.0f%%", app.percent), true)])
-            entry.addArrangedSubview(value)
+            let entry = PanelTile.appEntry(icon: app.icon, name: app.name, figure: String(format: "%.0f%%", app.percent))
             appsRow.addArrangedSubview(entry)
             // As many as fit, busiest first.
             if appsRow.arrangedSubviews.count > 1, appsRow.fittingSize.width > limit {
@@ -393,18 +376,6 @@ final class PerformancePanelContent: NSObject {
                 break
             }
         }
-    }
-
-    /// Like PanelTile.text, with an optional color per part.
-    private static func text(_ parts: [(String, Bool, NSColor?)]) -> NSAttributedString {
-        let result = NSMutableAttributedString()
-        for (string, isValue, color) in parts {
-            result.append(NSAttributedString(string: string, attributes: [
-                .font: NSFont.monospacedDigitSystemFont(ofSize: isValue ? 14 : 12, weight: isValue ? .semibold : .regular),
-                .foregroundColor: color ?? (isValue ? NSColor.white : NSColor(white: 1, alpha: 0.6)),
-            ]))
-        }
-        return result
     }
 
     static func gigabytes(_ bytes: Double) -> String {
@@ -483,61 +454,21 @@ final class UsageGraphView: NSView {
 }
 
 /// Shows the page on the bar in place of the main bar, and keeps it up to date.
-final class PerformancePanel: NSObject, NSTouchBarDelegate {
+final class PerformancePanel: BarPanel {
     static let shared = PerformancePanel()
 
-    private let identifier = NSTouchBarItem.Identifier("com.ilfforever.stripe.performancePanel")
     private var content: PerformancePanelContent?
-    private var timer: Timer?
 
-    var isOpen: Bool { timer != nil }
+    private init() { super.init(name: "performancePanel") }
 
     func open(options: PerformancePanelOptions) {
         guard !isOpen else { return }
         let content = PerformancePanelContent(options: options) { [weak self] in self?.close() }
         self.content = content
         content.refresh()
-        content.view.alphaValue = 0
-        TouchBarController.shared.showSubBar(identifiers: [identifier], delegate: self)
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.2
-            content.view.animator().alphaValue = 1
-        }
-        timer = Timer.scheduledTimer(withTimeInterval: PerformanceStats.interval, repeats: true) { [weak self] _ in
-            self?.refresh()
-        }
+        present(content.view, refreshingEvery: PerformanceStats.interval, tolerance: 0.5)
     }
 
-    /// Fades the page out, then brings back the main bar.
-    func close() {
-        guard isOpen, let view = content?.view else { return }
-        timer?.invalidate()
-        timer = nil
-        NSAnimationContext.runAnimationGroup({ context in
-            context.duration = 0.15
-            view.animator().alphaValue = 0
-        }, completionHandler: { [weak self] in
-            guard let self = self, self.content?.view === view, !self.isOpen else { return }
-            self.content = nil
-            TouchBarController.shared.restoreMainBar()
-        })
-    }
-
-    private func refresh() {
-        // Something else (a preset reload) took the bar back.
-        if isOpen, TouchBarController.shared.subBarOwner !== self {
-            timer?.invalidate()
-            timer = nil
-            content = nil
-            return
-        }
-        content?.refresh()
-    }
-
-    func touchBar(_: NSTouchBar, makeItemForIdentifier identifier: NSTouchBarItem.Identifier) -> NSTouchBarItem? {
-        guard identifier == self.identifier, let content = content else { return nil }
-        let item = NSCustomTouchBarItem(identifier: identifier)
-        item.view = content.view
-        return item
-    }
+    override func refresh() { content?.refresh() }
+    override func closed() { content = nil }
 }

@@ -1,27 +1,25 @@
-import XCTest
+import AppKit
+import Foundation
+import Testing
 
-class BackgroundColorTests: XCTestCase {
-    func testOpaque() {
-        let buttonNoActionFixture = """
+@Suite struct BackgroundColorTests {
+    @Test func opaque() throws {
+        let result = try JSONDecoder().decode([BarItemDefinition].self, from: Data("""
             [  { "type": "staticButton",  "title": "Pew", "background": "#FF0000" } ]
-        """.data(using: .utf8)!
-        let result = try? JSONDecoder().decode([BarItemDefinition].self, from: buttonNoActionFixture)
-        guard case let .background(color)? = result?.first?.additionalParameters[.background] else {
-            XCTFail()
-            return
+        """.utf8))
+        guard case let .background(color)? = result.first?.additionalParameters[.background] else {
+            Issue.record("no background"); return
         }
-        XCTAssertEqual(color, .red)
+        #expect(color == .red)
     }
 
-    func testAlpha() {
-        let buttonNoActionFixture = """
+    @Test func alpha() throws {
+        let result = try JSONDecoder().decode([BarItemDefinition].self, from: Data("""
             [  { "type": "staticButton",  "title": "Pew", "background": "#FF000080" } ]
-        """.data(using: .utf8)!
-        let result = try? JSONDecoder().decode([BarItemDefinition].self, from: buttonNoActionFixture)
-        guard case let .background(color)? = result?.first?.additionalParameters[.background] else {
-            XCTFail()
-            return
+        """.utf8))
+        guard case let .background(color)? = result.first?.additionalParameters[.background] else {
+            Issue.record("no background"); return
         }
-        XCTAssertEqual(color.alphaComponent, 0.5, accuracy: 0.01)
+        #expect(abs(color.alphaComponent - 0.5) < 0.01)
     }
 }

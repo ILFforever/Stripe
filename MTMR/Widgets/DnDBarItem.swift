@@ -5,14 +5,23 @@
 //  Created by Anton Palgunov on 29/08/2018.
 //  Copyright © 2018 Anton Palgunov. All rights reserved.
 //
+//  Do Not Disturb, on or off (see DoNotDisturb below for how it's switched).
+//
+//    { "type": "dnd" }
+//
 
 import AppKit
 
 class DnDBarItem: CustomButtonTouchBarItem, TearDownable {
-    private var timer: Timer!
+    override class var spokenName: String? { "Do Not Disturb" }
+
+    private var timer: RepeatingTimer?
+    /// The state last shown, so a check that finds nothing new redraws nothing.
+    private var shownState: Bool?
 
     func tearDown() {
         timer?.invalidate()
+        timer = nil
     }
 
     init(identifier: NSTouchBarItem.Identifier) {
@@ -20,9 +29,9 @@ class DnDBarItem: CustomButtonTouchBarItem, TearDownable {
         isBordered = false
         if !theme.stripeWidgets { setWidth(value: 32) } // MTMR's narrow key; Stripe sizes it like other keys
 
-        actions.append(ItemAction(trigger: .singleTap) { [weak self] in self?.DnDToggle() })
+        actions.append(ItemAction(trigger: .singleTap) { [weak self] in self?.toggle() })
 
-        timer = Timer.scheduledTimer(timeInterval: 1, target: self, selector: #selector(refresh), userInfo: nil, repeats: true)
+        timer = RepeatingTimer(interval: 1, tolerance: 0.25) { [weak self] in self?.refresh() }
 
         refresh()
     }
@@ -31,18 +40,22 @@ class DnDBarItem: CustomButtonTouchBarItem, TearDownable {
         fatalError("init(coder:) has not been implemented")
     }
 
-    func DnDToggle() {
+    private func toggle() {
         DoNotDisturb.toggle { [weak self] in self?.refresh() }
     }
 
-    @objc func refresh() {
+    private func refresh() {
+        // One read of the Focus file per check (it was read twice), and no new
+        // icon, which redraws the key, unless the state changed.
         let on = DoNotDisturb.isEnabled
+        guard on != shownState else { return }
+        shownState = on
         if theme.stripeWidgets {
             if style.symbol == nil { image = stripeSymbol(on ? "moon.fill" : "moon") }
         } else {
             image = on ? #imageLiteral(resourceName: "dnd-on") : #imageLiteral(resourceName: "dnd-off")
         }
-        setBuiltInActive(DoNotDisturb.isEnabled)
+        setBuiltInActive(on)
     }
 }
 

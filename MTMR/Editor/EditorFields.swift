@@ -65,27 +65,53 @@ struct PaneToggle: View {
 struct SearchField: NSViewRepresentable {
     let placeholder: String
     @Binding var text: String
+    /// Takes the keyboard as soon as it's shown (e.g. in a popover).
+    var focusOnAppear = false
+    /// ↑ (-1) and ↓ (+1), for moving through a list of results while typing.
+    var onMove: ((Int) -> Void)? = nil
+    /// Return.
+    var onSubmit: (() -> Void)? = nil
 
     func makeNSView(context: Context) -> NSSearchField {
         let field = NSSearchField()
         field.delegate = context.coordinator
         field.sendsSearchStringImmediately = true
+        if focusOnAppear {
+            DispatchQueue.main.async { field.window?.makeFirstResponder(field) }
+        }
         return field
     }
 
-    func updateNSView(_ field: NSSearchField, context _: Context) {
+    func updateNSView(_ field: NSSearchField, context: Context) {
         field.placeholderString = placeholder
         if field.stringValue != text { field.stringValue = text }
+        context.coordinator.parent = self
     }
 
-    func makeCoordinator() -> Coordinator { Coordinator(text: $text) }
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     final class Coordinator: NSObject, NSSearchFieldDelegate {
-        let text: Binding<String>
-        init(text: Binding<String>) { self.text = text }
+        var parent: SearchField
+        init(_ parent: SearchField) { self.parent = parent }
 
         func controlTextDidChange(_ note: Notification) {
-            if let field = note.object as? NSSearchField { text.wrappedValue = field.stringValue }
+            if let field = note.object as? NSSearchField { parent.text = field.stringValue }
+        }
+
+        func control(_: NSControl, textView _: NSTextView, doCommandBy selector: Selector) -> Bool {
+            switch selector {
+            case #selector(NSResponder.moveUp(_:)) where parent.onMove != nil:
+                parent.onMove?(-1)
+                return true
+            case #selector(NSResponder.moveDown(_:)) where parent.onMove != nil:
+                parent.onMove?(1)
+                return true
+            case #selector(NSResponder.insertNewline(_:)) where parent.onSubmit != nil:
+                parent.onSubmit?()
+                return true
+            default:
+                return false
+            }
         }
     }
 }
@@ -233,6 +259,7 @@ struct RemovableRow<Content: View>: View {
             }
             .buttonStyle(.borderless)
             .help("Remove")
+            .accessibilityLabel("Remove")
         }
     }
 }
@@ -399,6 +426,7 @@ struct ColorControl: View {
                     }
                     .buttonStyle(.plain)
                     .help("Choose a color")
+                    .accessibilityLabel("Choose a color")
                 } else {
                     ColorPicker("", selection: Binding(
                         get: { Color(nsColor: value.namedOrHexColor ?? .clear) },
@@ -413,6 +441,7 @@ struct ColorControl: View {
             }
             .buttonStyle(.borderless)
             .help("Use the default")
+            .accessibilityLabel("Use the default")
             .opacity(value.isEmpty ? 0 : 1)
             .disabled(value.isEmpty)
         }
@@ -423,21 +452,34 @@ struct ColorControl: View {
 struct SymbolRow: View {
     let label: String
     @Binding var value: String
+    /// The icon the item draws when none is set (the Screenshot key's camera),
+    /// and a note when it changes by itself.
+    var builtIn: (symbol: String, note: String?)? = nil
     private let showingPicker = State(initialValue: false)
 
     var body: some View {
-        FieldRow(label: label, help: "Any SF Symbol name") {
+        FieldRow(label: label, help: value.isEmpty && builtIn != nil ? builtIn?.note ?? "Built in" : "Any SF Symbol name") {
             HStack(spacing: 6) {
-                Image(systemName: value.isEmpty ? "square.dashed" : value)
+                ItemGlyph(value.isEmpty ? builtIn?.symbol ?? "square.dashed" : value)
                     .frame(width: 22)
-                    .foregroundColor(value.isEmpty ? .secondary : .primary)
-                TextField("None", text: $value)
+                    .foregroundColor(value.isEmpty && builtIn == nil ? .secondary : .primary)
+                TextField(builtIn?.symbol ?? "None", text: $value)
                     .textFieldStyle(.roundedBorder)
                     .frame(width: 150)
                 Button("Choose…") { showingPicker.wrappedValue.toggle() }
                     .popover(isPresented: showingPicker.projectedValue, arrowEdge: .bottom) {
                         SymbolPicker(selection: $value, isPresented: showingPicker.projectedValue)
                     }
+                if builtIn != nil {
+                    Button(action: { value = "" }) {
+                        Image(systemName: "xmark.circle.fill").foregroundColor(.secondary)
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Back to the built-in icon")
+                    .accessibilityLabel("Back to the built-in icon")
+                    .opacity(value.isEmpty ? 0 : 1)
+                    .disabled(value.isEmpty)
+                }
             }
         }
     }
@@ -476,6 +518,7 @@ struct SymbolPicker: View {
                         }
                         .buttonStyle(.plain)
                         .help(name)
+                        .accessibilityLabel(name)
                     }
                 }
             }

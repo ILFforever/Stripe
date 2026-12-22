@@ -22,7 +22,7 @@
 
 import Cocoa
 
-class MusicBarItem: CustomButtonTouchBarItem, TearDownable {
+class MusicBarItem: CustomButtonTouchBarItem, TearDownable, Contracting {
     /// Stripe's designs. MTMR's look (a scrolling title) is the theme's.
     enum Design: String {
         /// Artwork, and the title over the artist and how far in it is.
@@ -77,6 +77,8 @@ class MusicBarItem: CustomButtonTouchBarItem, TearDownable {
     /// MTMR's scrolling title shows barely a word narrower than this.
     static let minimumWidth: CGFloat = 180
 
+    override class var spokenName: String? { "Now Playing" }
+
     private let disableMarquee: Bool
     private let design: Design
     private let tapOpens: TapOpens
@@ -85,6 +87,12 @@ class MusicBarItem: CustomButtonTouchBarItem, TearDownable {
     /// The key itself; `view` is a row holding it and the side controls when it has them.
     private weak var keyButton: NSButton?
     private var sideControls: SideControlsView?
+
+    func contract() -> TimeInterval {
+        guard let side = sideControls, side.isOpen else { return 0 }
+        side.setOpen(false)
+        return SideControlsView.closeDuration
+    }
     private let row = NSStackView()
     /// The item's view with side controls: the key and the controls in one row, on
     /// one key background when the design sits on a key, so the key itself grows.
@@ -95,7 +103,7 @@ class MusicBarItem: CustomButtonTouchBarItem, TearDownable {
     /// which sets "bordered" after the item is built.
     private let keyBackground = KeyBackgroundView()
     private var keyWanted = false
-    private var marqueeTimer: Timer?
+    private var marqueeTimer: RepeatingTimer?
     private var observer: NSObjectProtocol?
     /// What's shown, so a refresh with the same track leaves the marquee where it is.
     private var shownTitle = ""
@@ -183,7 +191,7 @@ class MusicBarItem: CustomButtonTouchBarItem, TearDownable {
         switch gesture {
         case .previous: NowPlaying.press(NX_KEYTYPE_PREVIOUS)
         case .next: NowPlaying.press(NX_KEYTYPE_NEXT)
-        case .playPause: NowPlaying.press(NX_KEYTYPE_PLAY)
+        case .playPause: MusicPlayer.playPause()
         case .side: sideControls?.toggle()
         case .full: NowPlayingPanel.shared.open(closeSide: closeSide)
         case .nothing: break
@@ -267,7 +275,7 @@ class MusicBarItem: CustomButtonTouchBarItem, TearDownable {
             showStripe()
             // The elapsed time and the progress move while playing.
             if playing, !track.isEmpty {
-                marqueeTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.showStripe() }
+                marqueeTimer = RepeatingTimer(interval: 1) { [weak self] in self?.showStripe() }
             }
             return
         }
@@ -286,8 +294,7 @@ class MusicBarItem: CustomButtonTouchBarItem, TearDownable {
             title = " " + track
         } else {
             title = " " + track + "     "
-            marqueeTimer = Timer.scheduledTimer(timeInterval: 0.25, target: self, selector: #selector(marquee),
-                                                userInfo: nil, repeats: true)
+            marqueeTimer = RepeatingTimer(interval: 0.25, tolerance: 0.02) { [weak self] in self?.marquee() }
         }
     }
 
@@ -312,7 +319,7 @@ class MusicBarItem: CustomButtonTouchBarItem, TearDownable {
             var details: [String] = []
             if !artist.isEmpty { details.append(MusicBarItem.shortened(artist, 24)) }
             if let elapsed = nowPlaying.elapsed { details.append(NowPlaying.clock(elapsed)) }
-            attributedTitle = MusicBarItem.twoLines(MusicBarItem.shortened(title, 26), details.joined(separator: " · "))
+            attributedTitle = MusicBarItem.lines(MusicBarItem.shortened(title, 26), details.joined(separator: " · "))
         case .progress:
             showArtwork(dimmed: !playing)
             let fraction = nowPlaying.duration > 0 ? (nowPlaying.elapsed ?? 0) / nowPlaying.duration : 0
@@ -328,7 +335,7 @@ class MusicBarItem: CustomButtonTouchBarItem, TearDownable {
         case .equalizer:
             if image == nil || shownArtwork != nil || shownDimmed != nil { showEqualizerSpace() }
             setEqualizer(playing ? .moving : .paused)
-            attributedTitle = MusicBarItem.twoLines(MusicBarItem.shortened(title, 26), playing ? MusicBarItem.shortened(artist, 30) : "Paused",
+            attributedTitle = MusicBarItem.lines(MusicBarItem.shortened(title, 26), playing ? MusicBarItem.shortened(artist, 30) : "Paused",
                                                     top: playing ? .white : MusicBarItem.dimmedTitle)
         case .ring:
             let fraction = nowPlaying.duration > 0 ? (nowPlaying.elapsed ?? 0) / nowPlaying.duration : 0
@@ -350,14 +357,14 @@ class MusicBarItem: CustomButtonTouchBarItem, TearDownable {
         switch design {
         case .lines, .player:
             image = NowPlaying.emptyArtwork(size: MusicBarItem.artworkSize)
-            attributedTitle = MusicBarItem.twoLines("Not playing", hint, top: MusicBarItem.dimmedTitle)
+            attributedTitle = MusicBarItem.lines("Not playing", hint, top: MusicBarItem.dimmedTitle)
         case .progress:
             image = NowPlaying.emptyArtwork(size: MusicBarItem.artworkSize)
             attributedTitle = MusicBarItem.titleOverBar("Not playing", fraction: 0, dimmed: true)
         case .equalizer:
             showEqualizerSpace()
             setEqualizer(.idle)
-            attributedTitle = MusicBarItem.twoLines("Not playing", hint, top: MusicBarItem.dimmedTitle)
+            attributedTitle = MusicBarItem.lines("Not playing", hint, top: MusicBarItem.dimmedTitle)
         case .ring:
             image = MusicBarItem.ring(artwork: nil, fraction: 0, playing: false)
             attributedTitle = NSAttributedString(string: "Not playing", attributes: [
@@ -381,22 +388,9 @@ class MusicBarItem: CustomButtonTouchBarItem, TearDownable {
         text.count > limit ? String(text.prefix(limit - 1)).trimmingCharacters(in: .whitespaces) + "…" : text
     }
 
-    /// A bold line over a smaller dim one (the second left out when empty),
-    /// spaced to sit clear of the key's top and bottom edges.
-    private static func twoLines(_ top: String, _ bottom: String, top topColor: NSColor = .white) -> NSAttributedString {
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.minimumLineHeight = 12
-        paragraph.maximumLineHeight = 12
-        let text = NSMutableAttributedString(string: top, attributes: [
-            .font: NSFont.systemFont(ofSize: 11, weight: .semibold), .foregroundColor: topColor, .paragraphStyle: paragraph,
-        ])
-        if !bottom.isEmpty {
-            text.append(NSAttributedString(string: "\n" + bottom, attributes: [
-                .font: NSFont.monospacedDigitSystemFont(ofSize: 9.5, weight: .regular), .foregroundColor: StripeReadout.dim,
-                .paragraphStyle: paragraph,
-            ]))
-        }
-        return text
+    /// The title in bold over a smaller dim line.
+    private static func lines(_ top: String, _ bottom: String, top topColor: NSColor = .white) -> NSAttributedString {
+        StripeReadout.twoLines(top, bottom, bottomFont: .monospacedDigitSystemFont(ofSize: 9.5, weight: .regular), topColor: topColor)
     }
 
     /// The Progress design's middle: the title over a thin bar filled to `fraction`,
@@ -410,15 +404,11 @@ class MusicBarItem: CustomButtonTouchBarItem, TearDownable {
         let size = NSSize(width: width, height: 22)
         let image = NSImage(size: size, flipped: true) { _ in
             text.draw(with: NSRect(x: 0, y: 0, width: width, height: 15), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
-            let track = NSRect(x: 0, y: 17, width: width, height: 3)
-            NSColor(white: 1, alpha: 0.22).setFill()
-            NSBezierPath(roundedRect: track, xRadius: 1.5, yRadius: 1.5).fill()
-            var filled = track
-            filled.size.width = width * CGFloat(min(max(fraction, 0), 1))
-            NSColor(white: 1, alpha: dimmed ? 0.5 : 1).setFill()
-            NSBezierPath(roundedRect: filled, xRadius: 1.5, yRadius: 1.5).fill()
+            StripeReadout.drawBar(in: NSRect(x: 0, y: 17, width: width, height: Theme.current.chrome.trackHeight),
+                                  fraction: CGFloat(fraction), color: NSColor(white: 1, alpha: dimmed ? 0.5 : 1))
             return true
         }
+        image.accessibilityDescription = title
         return StripeReadout.attachment(image, size: size)
     }
 
@@ -428,34 +418,21 @@ class MusicBarItem: CustomButtonTouchBarItem, TearDownable {
         let size = NSSize(width: 26, height: 26)
         let image = NSImage(size: size, flipped: false) { rect in
             let center = NSPoint(x: rect.midX, y: rect.midY)
-            let track = NSBezierPath(ovalIn: rect.insetBy(dx: 1.2, dy: 1.2))
-            track.lineWidth = 2.2
-            NSColor(white: 1, alpha: 0.22).setStroke()
-            track.stroke()
-            if fraction > 0 {
-                let arc = NSBezierPath()
-                arc.appendArc(withCenter: center, radius: rect.width / 2 - 1.2, startAngle: 90,
-                              endAngle: 90 - 360 * CGFloat(min(fraction, 1)), clockwise: true)
-                arc.lineWidth = 2.2
-                arc.lineCapStyle = .round
-                NSColor(white: 1, alpha: playing ? 1 : 0.5).setStroke()
-                arc.stroke()
-            }
+            StripeReadout.drawRing(in: rect.insetBy(dx: 1.2, dy: 1.2), lineWidth: 2.2, fraction: CGFloat(fraction),
+                                   color: NSColor(white: 1, alpha: playing ? 1 : 0.5))
             let inner = rect.insetBy(dx: 4.5, dy: 4.5)
             NSGraphicsContext.saveGraphicsState()
             NSBezierPath(ovalIn: inner).addClip()
             if let artwork = artwork {
                 artwork.draw(in: inner, from: .zero, operation: .sourceOver, fraction: playing ? 1 : 0.5)
             } else {
-                NSColor(srgbRed: 0x2C / 255, green: 0x2C / 255, blue: 0x2E / 255, alpha: 1).setFill()
+                Accent.emptyArtwork.setFill()
                 inner.fill()
             }
             NSGraphicsContext.restoreGraphicsState()
             let mark = artwork == nil ? "music.note" : (playing ? nil : "play.fill")
             if let mark = mark,
-               let symbol = NSImage(systemSymbolName: mark, accessibilityDescription: nil)?
-               .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 8, weight: .bold)
-                   .applying(NSImage.SymbolConfiguration(paletteColors: [NSColor(white: 1, alpha: artwork == nil ? 0.45 : 1)]))) {
+               let symbol = NSImage.symbol(mark, size: 8, weight: .bold, color: NSColor(white: 1, alpha: artwork == nil ? 0.45 : 1)) {
                 let s = symbol.size
                 symbol.draw(in: NSRect(x: center.x - s.width / 2, y: center.y - s.height / 2, width: s.width, height: s.height))
             }

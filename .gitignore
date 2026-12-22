@@ -6,6 +6,9 @@
 
 ## Build generated
 build/
+# Separate build folders (make BUILD=build-…), e.g. one per agent working at once
+build-*/
+!build-support/
 DerivedData/
 Release/
 

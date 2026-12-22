@@ -19,9 +19,7 @@ struct BatteryPanelSection: View {
         VStack(alignment: .leading, spacing: 0) {
             previewImage
                 .padding(.top, 10)
-            Text("Press and hold the battery item to open the overview across the whole bar.")
-                .font(.caption).foregroundColor(.secondary)
-                .padding(.vertical, 8)
+                .padding(.bottom, 8)
 
             FieldRow(label: "Press and hold") {
                 Picker("", selection: Binding(get: { holdAction },
@@ -34,7 +32,7 @@ struct BatteryPanelSection: View {
             }
 
             Group {
-                FieldRow(label: "Back button", help: "Where the button that closes the overview sits") {
+                FieldRow(label: "Back button") {
                     Picker("", selection: Binding(get: { item[string: "panelCloseSide"] ?? "" },
                                                   set: { item[string: "panelCloseSide"] = $0 })) {
                         Text("Battery's side").tag("")
@@ -43,7 +41,7 @@ struct BatteryPanelSection: View {
                     }
                     .pickerStyle(.segmented).labelsHidden().fixedSize()
                 }
-                FieldRow(label: "Tiles", help: "Top apps takes whatever room is left") {
+                FieldRow(label: "Tiles", help: "Top apps fills the remaining space") {
                     HStack(spacing: 12) {
                         ForEach(BatteryPanelSection.tiles, id: \.0) { tile, name in
                             Toggle(name, isOn: tileBinding(tile)).toggleStyle(.checkbox)
@@ -72,10 +70,12 @@ struct BatteryPanelSection: View {
             .opacity(holdAction == "details" ? 1 : 0.45)
         }
         .onAppear { preview.show(item) }
-        .onDisappear { preview.stop() }
+        .onDisappear { preview.stop(item) }
+        // Closing Settings keeps its window, and the views never "disappear".
+        .background(WindowVisibility { visible in visible ? preview.show(item) : preview.stop(item) })
         .onReceive(item.objectWillChange) { _ in
             // After the change lands.
-            DispatchQueue.main.async { preview.show(item) }
+            DispatchQueue.main.async { if preview.isRunning { preview.show(item) } }
         }
     }
 
@@ -129,10 +129,15 @@ final class BatteryPanelPreviewModel: ObservableObject {
     private var content: BatteryPanelContent?
     private var options: BatteryPanelOptions?
     private let host = NSView()
-    private var timer: Timer?
+    private var timer: RepeatingTimer?
+    /// The item last shown, so a section going away can't stop its successor's picture.
+    private weak var item: EditorItem?
+
+    var isRunning: Bool { timer != nil }
 
     func show(_ item: EditorItem) {
         guard let options = BatteryPanelPreviewModel.options(of: item) else { return }
+        self.item = item
         if options != self.options {
             self.options = options
             rebuild(options)
@@ -140,13 +145,18 @@ final class BatteryPanelPreviewModel: ObservableObject {
         render()
         if timer == nil {
             BatteryHistory.shared.start()
-            timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.render() }
+            timer = RepeatingTimer(interval: 2) { [weak self] in self?.render() }
         }
     }
 
-    func stop() {
+    /// Stops refreshing for `item`, dropping the page; show() builds it again.
+    func stop(_ item: EditorItem) {
+        guard self.item == nil || self.item === item else { return }
         timer?.invalidate()
         timer = nil
+        host.subviews.forEach { $0.removeFromSuperview() }
+        content = nil
+        options = nil
     }
 
     /// The panel options the bar would use for this item, read by the real parser.

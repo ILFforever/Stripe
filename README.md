@@ -54,6 +54,7 @@ Stripe reloads the bar as soon as the file changes.
 
 - **Battery.** Hold the battery item to open a page with charge and time to full, a 12-hour history, charger wattage, time since you plugged in, and which apps are using the most power.
 - **CPU and GPU.** Live readouts on the bar. Tap one for a page with per-core load, a two-minute graph, GPU usage, memory pressure and the busiest apps, or hold it to open Activity Monitor. You pick which tiles show.
+- **Claude Code.** Claude's mascot on the bar, animated by what Claude is doing, with what it's working on and for how long. Tap it for a page with ✓ Yes / ✕ No when Claude asks for permission, every slash command one tap away, and your plan usage, context and today's tokens. Ported from [Claude Buddy](https://github.com/SyedAliAsghar-512/claude-buddy).
 - **Network speed**, **now playing**, **weather**, **calendar**, **pomodoro** and the rest of MTMR's widgets are all still here.
 
 ## Keys that run things
@@ -201,6 +202,7 @@ Press and hold the battery item to open its page across the bar (`"holdOpens": "
 - volumeDown
 - volumeUp
 - mute
+- windowSnap (`"to"`: left, right, full or nextDisplay)
 
 > Native Plugins
 
@@ -219,6 +221,14 @@ Press and hold the battery item to open its page across the bar (`"holdOpens": "
 - pomodoro
 - network
 - upnext (Calendar events)
+- caffeinate (keeps the Mac awake, lit while on)
+- timer (countdown with preset lengths, and a stopwatch)
+- audioOutput (shows and switches the sound output device)
+- disk (free disk space)
+- clipboard (recent copies; tap one to paste it)
+- shortcut (runs a named Apple Shortcut)
+- bluetooth (battery levels of AirPods, mice and keyboards)
+- temperature (CPU temperature and fan speed)
 
 > Media Keys
 
@@ -685,4 +695,5 @@ Stripe is a fork of **[MTMR: My TouchBar. My Rules.](https://github.com/Toxblh/M
 - **Everyone who contributed to MTMR.** Most of the widgets, actions and preset format in Stripe come from their work. See the [full contributor list](https://github.com/Toxblh/MTMR/graphs/contributors).
 - **[@josmanvis](https://github.com/josmanvis)** built [MTMR Designer](https://josmanvis.github.io/mtmr-designer), the first visual editor for MTMR presets.
 - **[Dario Prski](https://medium.com/@urdigitalpulse)** wrote the [guide to customising the Touch Bar](https://medium.com/@urdigitalpulse/customise-your-macbook-pro-touch-bar-966998e606b5) with MTMR.
+- **[Syed Ali Asghar](https://github.com/SyedAliAsghar-512)** made **[Claude Buddy](https://github.com/SyedAliAsghar-512/claude-buddy)** (MIT), built on **[Touchbar Claude](https://github.com/nokzon/touchbar-claude)** by **[Janelle Tan](https://github.com/nokzon)** (MIT). Stripe's Claude Code item uses their mascot and its animations, session tracking, Claude Code hooks, slash commands and stats; their license is in `MTMR/Claude/hooks/LICENSE-claude-buddy`.
 - **Everyone who shared presets** in [MTMR-presets](https://github.com/Toxblh/MTMR-presets). They work in Stripe too.

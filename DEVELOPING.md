@@ -12,6 +12,8 @@ make            # build build/Stripe.app for this Mac
 make run        # build, then relaunch from build/
 make install    # build, copy to /Applications, relaunch (use this day to day)
 make universal  # arm64 + x86_64
+make test       # build and run the unit tests
+make BUILD=build-x   # build in build-x/ instead, e.g. for a second checkout or agent
 ```
 
 Builds are incremental and parallel: swiftc recompiles only the files that
@@ -23,8 +25,19 @@ objects live in `build/obj/<arch>/swift/`; `make clean` starts over.
 `libswiftCompatibility56.a`), which some Command Line Tools installs only ship
 for Apple silicon; the link then fails with "fat file missing arch 'x86_64'".
 
-`MTMR.xcodeproj` is out of date (it doesn't list files added in the fork and still
-references Sparkle). The Makefile is the supported build.
+The Makefile is the only build. Upstream's `MTMR.xcodeproj` (and its xcodebuild
+release scripts) was removed: it listed 40 of the 100 sources, still linked
+Sparkle, and couldn't be updated or checked without Xcode. CI runs `make test` and
+`make universal`.
+
+### Tests
+
+`make test` compiles the app's sources (all but `main.swift`) with `MTMRTests/*.swift`
+into `build/StripeTests` and runs it. The tests use swift-testing (`import Testing`,
+`@Test`, `#expect`), which ships with the Command Line Tools; XCTest doesn't. They
+cover the preset parser and pure logic: anything that doesn't need the Touch Bar,
+a window or the user's files. Don't touch `TouchBarController.shared` from a test:
+it builds the bar.
 
 ### Signing
 
@@ -49,6 +62,7 @@ keeps the permission across rebuilds. Without it, builds fall back to ad-hoc.
 | `~/Library/Application Support/Stripe/items.json` | The main preset |
 | `.../Stripe/apps/<bundle-id>.json` | Per-app presets |
 | `MTMR/TouchBarController.swift` | Builds and shows the bar |
+| `MTMR/BarItemFactory.swift` | Item definitions → the items on the bar |
 | `MTMR/ItemsParsing.swift` | Preset JSON → item definitions |
 | `MTMR/ItemStyle.swift` | Per-item styling, on-state and haptic keys |
 | `ITEMS.md` | Rulebook: each kind of item, its states, and which keys apply |
@@ -91,20 +105,49 @@ object is a command:
 | `battery` | Open the battery panel (`battery left`: back chevron on the left) |
 | `add TYPE` | Add an item to the end of the center, like a library double-click (`add saved:<id>` for My Items) |
 | `tab NAME` | Show an inspector tab: `item`, `style`, `behavior` or `advanced` |
+| `cards next`, `cards prev` | Move every cards slot to its next or previous card, as a swipe would |
+| `cards swipe DX DY [S] [X]` | A finger moving DX across (points) over S seconds (0.2), starting X points into each deck (its middle), through the decks' real touch handling: the swipe threshold, its speed, sliders keeping their own touches. DY is ignored by decks: the Touch Bar reports no vertical movement (every touch has the same height) |
+| `cards drag N`, `cards release` | Hold every cards slot mid-drag at N points (negative pulls toward the next card), then let go |
+| `cards state` | Log each cards slot's current card and where every card sits |
 
 `STRIPE_SUPPORT_DIR=/some/folder` (with `STRIPE_DEBUG=1`) makes a run read and write its preset and
 history there instead of in Application Support, so testing Settings can't touch your own preset.
 
-A one-line sender:
+`build-support/stripe-debug` sends any of these from a shell (in about a tenth of a
+second), screenshots the bar, and reads the debug log back, so scripts and agents can
+drive the bar and check what happened:
 
 ```sh
-swift -e 'import Foundation; DistributedNotificationCenter.default().postNotificationName(.init("com.ilfforever.stripe.debug"), object: "popover", deliverImmediately: true)'
+build-support/stripe-debug preset ~/test.json
+build-support/stripe-debug cards swipe -120 0     # swipe every deck left
+build-support/stripe-debug cards state            # log where each deck is
+build-support/stripe-debug log 3                  # debug lines from the last 3 seconds
+build-support/stripe-debug shot bar.png           # screenshot the Touch Bar
 ```
+
+Debug output goes to the system log under the `com.ilfforever.stripe` subsystem (and
+to stderr), so `log` works however Stripe was launched.
 
 ## Conventions
 
 - Items that run background work (timers, processes, audio listeners) conform to
   `TearDownable` and stop it in `tearDown()`; the bar calls it when replacing them.
+- Closures an item keeps (its actions, timers, schedulers, observers) capture it
+  `[weak self]`. A strong capture is a cycle: the item is never freed, and its
+  work runs on after every rebuild.
+- Repeating work for the bar uses `RepeatingTimer` (RepeatingTimer.swift): it has a
+  tolerance, stops while the displays sleep and fires on waking, and can tick on
+  the minute. Shared samplers (`PerformanceStats`) run only while something holds
+  a `use()` token.
+- What must happen at a set time whether or not the bar can be seen (a countdown's
+  end) uses `DeadlineTimer`, in the same file.
+- Draw with the shared pieces: `Accent` and `Theme` for colors, `StripeReadout` for
+  meters, rings and two-line titles, `BarPanel`, `PanelRow` and `PanelTile` for panels,
+  `SliderBarItem` for sliders.
+- Give items a `spokenName` (and `spokenReading` if they draw a reading) for VoiceOver;
+  custom-drawn controls need an accessibility label.
+- Only set an item's `image` or `minimumTitleWidth` when it changed: each set
+  redraws or relays out the key, and polling items did it every second.
 - Only one system-modal bar shows at a time, and `NSPopoverTouchBarItem` can't open
   from one, so sub-bars (groups, popovers) take over the main bar via
   `TouchBarController.showSubBar` / `restoreMainBar`.
@@ -117,10 +160,14 @@ Things that cost time to find out:
 
 - **Never do slow work on the main thread.** Apple Events (ScriptingBridge),
   process walks and per-frame redraws froze the bar for seconds, or cost 20% CPU.
-  Measure with `sample <pid> 10` and `ps -o time= -p <pid>` over 30s.
+  Measure with `sample <pid> 10` and `ps -o time= -p <pid>` over 30s, and
+  wakeups with `top -l 2 -stats pid,command,cpu,idlew -pid <pid>`.
 - **What's playing comes from MediaRemote, via the perl helper.** Since macOS
   15.4 it only answers Apple-signed processes (see NowPlaying.swift). Don't go
   back to asking apps and browser tabs.
+- **Frame changes through `animator()` don't animate on the Touch Bar.** The bar shows
+  the end state at once. Animate a layer (e.g. the cards' `transform` animations) and
+  set the final value directly.
 - **Animate with Core Animation, not timers.** The battery's charging sweep is a
   layer animation; redrawing an NSImage 20 times a second was 20% CPU.
 - **The Touch Bar ignores `contentTintColor`.** Tint an icon by drawing a copy
