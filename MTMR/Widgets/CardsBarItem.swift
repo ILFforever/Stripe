@@ -221,6 +221,14 @@ final class CardPlate: NSView {
     /// The space at its ends.
     let padding: CGFloat
 
+    /// Posted when a card is covered or uncovered.
+    static let coverChanged = Notification.Name("com.ilfforever.stripe.cardCoverChanged")
+    /// Whether the card lies behind the top one with its items out of sight, so
+    /// they needn't animate (see `isOutOfSight`).
+    var isCovered = false {
+        didSet { if isCovered != oldValue { NotificationCenter.default.post(name: CardPlate.coverChanged, object: self) } }
+    }
+
     /// `row` is the card's own layout over the deck's, with its spacing and padding filled in.
     init(views: [NSView], look: CardsView.Look, row: CardRow, outline: NSColor) {
         let fill = look.fill, glass = look.glass, glassTint = look.glassTint, cornerRadius = look.cornerRadius
@@ -699,6 +707,7 @@ final class CardsView: NSView {
             plate.shadeLayer?.opacity = pose.shade
             plate.contentLayer?.opacity = pose.content
             plate.setBehind(pose.shade > 0)
+            plate.isCovered = pose.content == 0
         }
         CATransaction.commit()
         if !animating && offset == 0 {
@@ -1050,6 +1059,7 @@ final class CardsView: NSView {
         animating = true
         unclip()
         heading = current
+        plates[current].isCovered = false // coming up; the one going is covered once it has gone
         if incoming != nil { showSoftEdge(true) }
         let duration = incoming == nil ? 0.32 : quick ? 0.32 : style.duration
         // The slot takes the incoming card's width: growing with it, or shrinking once it lands.
@@ -1216,6 +1226,19 @@ extension CardsView {
             let point = touch.location(in: self)
             DebugHooks.log(String(format: "Stripe cards: raw %@ x %.1f y %.1f", phase, point.x, point.y))
         }
+    }
+}
+
+extension NSView {
+    /// Whether the view is hidden, or on a card that's covered.
+    var isOutOfSight: Bool {
+        if isHiddenOrHasHiddenAncestor { return true }
+        var view = superview
+        while let current = view {
+            if (current as? CardPlate)?.isCovered == true { return true }
+            view = current.superview
+        }
+        return false
     }
 }
 

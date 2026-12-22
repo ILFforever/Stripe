@@ -137,3 +137,24 @@ import Testing
         #expect(Accent.green == NSColor(srgbRed: 0x30 / 255, green: 0xD1 / 255, blue: 0x58 / 255, alpha: 1))
     }
 }
+
+@MainActor
+struct CoveredCardTests {
+    @Test func onlyTheTopCardIsInSight() {
+        let items = [NSView(), NSView()]
+        let look = CardsView.Look(fill: nil, glass: false, glassTint: nil, cornerRadius: 6)
+        let deck = CardsView(cards: items.map { (views: [$0], look: look, row: CardRow()) }, options: CardsOptions())
+        deck.frame = NSRect(x: 0, y: 0, width: 200, height: 30)
+        deck.layoutSubtreeIfNeeded()
+        #expect(items.map(\.isOutOfSight) == [false, true])
+        // Seen as soon as it starts to come up, not once it has landed.
+        deck.advance(1)
+        #expect(!items[1].isOutOfSight)
+        // A finger pulling the next card up shows it too.
+        deck.advance(-1)
+        deck.drag(to: 0)
+        #expect(items.map(\.isOutOfSight) == [false, true])
+        deck.drag(to: -30)
+        #expect(items.map(\.isOutOfSight) == [false, false])
+    }
+}

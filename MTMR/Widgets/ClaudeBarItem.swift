@@ -118,9 +118,10 @@ final class ClaudeBarItem: CustomButtonTouchBarItem, TearDownable {
 
         model.tick()
         showStatus()
-        subscription = ClaudeTicker.shared.subscribe { [weak self] in
+        subscription = ClaudeTicker.shared.subscribe(isSeen: { [weak self] in self?.view.isOutOfSight == false }) { [weak self] in
             guard let self = self else { return }
-            self.view.needsDisplay = true
+            // Its width keeps up even on a covered card, so the deck needn't resize as the card comes up.
+            if !self.view.isOutOfSight { self.view.needsDisplay = true }
             self.showStatus()
         }
         observer = NotificationCenter.default.addObserver(forName: ClaudeTicker.moodChanged, object: nil, queue: .main) {
@@ -196,7 +197,11 @@ final class ClaudeTicker {
     final class Subscription {
         fileprivate let id = UUID()
         fileprivate let tick: () -> Void
-        fileprivate init(_ tick: @escaping () -> Void) { self.tick = tick }
+        fileprivate let isSeen: () -> Bool
+        fileprivate init(isSeen: @escaping () -> Bool, tick: @escaping () -> Void) {
+            self.isSeen = isSeen
+            self.tick = tick
+        }
         deinit {
             let id = self.id
             DispatchQueue.main.async {
@@ -220,10 +225,16 @@ final class ClaudeTicker {
             self?.reschedule()
             if BarActivity.shared.isAwake { self?.fire() }
         }
+        // A deck turned: animate again at once, or stop. Not from inside the deck's own move.
+        NotificationCenter.default.addObserver(forName: CardPlate.coverChanged, object: nil, queue: .main) { [weak self] _ in
+            DispatchQueue.main.async { self?.reschedule() }
+        }
     }
 
-    func subscribe(_ tick: @escaping () -> Void) -> Subscription {
-        let s = Subscription(tick)
+    /// `isSeen`: whether what it animates is in sight. While nothing is, ticks come
+    /// only often enough to notice a change of mood.
+    func subscribe(isSeen: @escaping () -> Bool = { true }, _ tick: @escaping () -> Void) -> Subscription {
+        let s = Subscription(isSeen: isSeen, tick: tick)
         subscribers.append(Weak(id: s.id, subscription: s))
         reschedule()
         return s
@@ -232,6 +243,7 @@ final class ClaudeTicker {
     private func reschedule() {
         subscribers.removeAll { $0.subscription == nil }
         let wanted: TimeInterval = subscribers.isEmpty || !BarActivity.shared.isAwake ? 0
+            : !subscribers.contains { $0.subscription?.isSeen() == true } ? 0.5
             : (ClaudeStatusModel.shared.mood == .idle && !ClaudePanel.shared.isOpen ? 1.0 / 12 : 1.0 / 30)
         guard wanted != interval else { return }
         interval = wanted
