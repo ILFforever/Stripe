@@ -1046,6 +1046,7 @@ final class CardsView: NSView {
 
         generation += 1
         let move = generation
+        let began = CACurrentMediaTime()
         animating = true
         unclip()
         heading = current
@@ -1057,6 +1058,7 @@ final class CardsView: NSView {
         CATransaction.setDisableActions(true)
         CATransaction.setCompletionBlock { [weak self] in
             guard let self = self, self.generation == move else { return }
+            if DebugHooks.isEnabled { DebugHooks.log(String(format: "Stripe cards: move ended after %.2f s", CACurrentMediaTime() - began)) }
             self.endMove()
             if incoming != nil, !quiet, self.options.tick { HapticFeedback.instance.tap(type: .weak) }
         }
@@ -1099,6 +1101,12 @@ final class CardsView: NSView {
             animate(plate.contentLayer, keyPath: "opacity", from: start.content, to: end.content, duration: duration, spring: false)
         }
         CATransaction.commit()
+        // The soft edge goes as the cards land. The move itself ends only when the
+        // spring has settled completely, long after it looks still.
+        DispatchQueue.main.asyncAfter(deadline: .now() + duration * 0.75) { [weak self] in
+            guard let self = self, self.animating, self.generation == move else { return }
+            self.showSoftEdge(false)
+        }
     }
 
     private func animate(_ layer: CALayer?, keyPath: String, from: Any, to: Any, duration: CFTimeInterval, spring: Bool) {
@@ -1182,14 +1190,14 @@ final class CardsView: NSView {
     /// cards move, so nothing at rest is blurred or faded, the dealt card's edge included.
     private func showSoftEdge(_ on: Bool) {
         guard blursEdge, let layer = softEdge.layer else { return }
-        let target: Float = on || animating ? 1 : 0
-        fading = target == 1
+        let target: Float = on ? 1 : 0
+        fading = on
         updateFade()
         guard layer.opacity != target else { return }
         let fade = CABasicAnimation(keyPath: "opacity")
         fade.fromValue = layer.presentation()?.opacity ?? layer.opacity
         fade.toValue = target
-        fade.duration = 0.15
+        fade.duration = on ? 0.15 : 0.1
         layer.opacity = target
         layer.add(fade, forKey: "fade")
     }
