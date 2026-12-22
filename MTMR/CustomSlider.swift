@@ -72,18 +72,23 @@ class CustomSliderCell: NSSliderCell {
 class StripSliderCell: NSSliderCell {
     static let knobDiameter: CGFloat = 22
     static let trackHeight: CGFloat = 4
+    /// The knob is drawn this much smaller than its rect on each side, and goes that much further to reach the slider's ends.
+    private static let knobInset: CGFloat = 1
+    /// The track starts and ends this far in, so none of it shows beyond the knob at the ends (off looked slightly on).
+    static let trackInset: CGFloat = 2
 
     override func knobRect(flipped: Bool) -> NSRect {
         let bar = barRect(flipped: flipped)
         let d = StripSliderCell.knobDiameter
         let fraction = maxValue > minValue ? CGFloat((doubleValue - minValue) / (maxValue - minValue)) : 0
-        let x = bar.minX + fraction * (bar.width - d)
+        let over = StripSliderCell.knobInset
+        let x = bar.minX - over + fraction * (bar.width - d + 2 * over)
         return NSRect(x: x, y: bar.midY - d / 2, width: d, height: d)
     }
 
     override func drawBar(inside aRect: NSRect, flipped: Bool) {
         let h = StripSliderCell.trackHeight
-        let track = NSRect(x: aRect.minX, y: aRect.midY - h / 2, width: aRect.width, height: h)
+        let track = NSRect(x: aRect.minX, y: aRect.midY - h / 2, width: aRect.width, height: h).insetBy(dx: StripSliderCell.trackInset, dy: 0)
         NSColor(white: 1, alpha: 0.3).setFill()
         NSBezierPath(roundedRect: track, xRadius: h / 2, yRadius: h / 2).fill()
 
@@ -94,7 +99,7 @@ class StripSliderCell: NSSliderCell {
     }
 
     override func drawKnob(_ knobRect: NSRect) {
-        let knob = NSBezierPath(ovalIn: knobRect.insetBy(dx: 1, dy: 1))
+        let knob = NSBezierPath(ovalIn: knobRect.insetBy(dx: StripSliderCell.knobInset, dy: StripSliderCell.knobInset))
         NSGraphicsContext.saveGraphicsState()
         let shadow = NSShadow()
         shadow.shadowColor = NSColor(white: 0, alpha: 0.5)

@@ -158,3 +158,19 @@ struct CoveredCardTests {
         #expect(items.map(\.isOutOfSight) == [false, false])
     }
 }
+
+@MainActor
+struct StripSliderTests {
+    @Test func knobCoversTheTracksEndsWithoutBeingClipped() throws {
+        let slider = CustomSlider(frame: NSRect(x: 0, y: 0, width: 200, height: 30))
+        (slider.minValue, slider.maxValue) = (0, 100)
+        let cell = try #require(slider.cell as? StripSliderCell)
+        let track = cell.barRect(flipped: true).insetBy(dx: StripSliderCell.trackInset, dy: 0)
+        slider.doubleValue = 0
+        let low = cell.knobRect(flipped: true).insetBy(dx: 1, dy: 1) // as drawn
+        slider.doubleValue = 100
+        let high = cell.knobRect(flipped: true).insetBy(dx: 1, dy: 1)
+        #expect(low.minX < track.minX && low.minX >= 0)
+        #expect(high.maxX > track.maxX && high.maxX <= slider.bounds.maxX)
+    }
+}
