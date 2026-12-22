@@ -25,9 +25,8 @@ final class ShortcutBarItem: CustomButtonTouchBarItem, TearDownable {
     enum Design: String { case today, color }
 
     /// The Color design's fill when the preset gives none: the system purple.
-    static let defaultColor = NSColor(srgbRed: 0x5E / 255, green: 0x5C / 255, blue: 0xE6 / 255, alpha: 1)
+    static let defaultColor = Accent.indigo
     static let defaultSymbol = "bolt.fill"
-    private static let failureRed = NSColor(srgbRed: 1, green: 0x45 / 255, blue: 0x3A / 255, alpha: 1)
 
     private let name: String
     let design: Design
@@ -130,7 +129,7 @@ final class ShortcutBarItem: CustomButtonTouchBarItem, TearDownable {
             guard let fill = backgroundColor else { return }
             fillUnderWarning = fill
             backgroundColor = nil
-            let warning = stripeSymbol("exclamationmark.triangle.fill", pointSize: 14)?.tinted(ShortcutBarItem.failureRed)
+            let warning = stripeSymbol("exclamationmark.triangle.fill", pointSize: 14)?.tinted(Accent.red)
             image = warning
             DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
                 // Unless it has been run again since.

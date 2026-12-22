@@ -1,37 +1,14 @@
 ## Known issues
 
-* **Settings bar: dragging sometimes lags.** Reordering on the editor bar
-  (e.g. dragging uptime back and forth past the IP or network-speed items)
-  occasionally stutters. Ordering itself works. Already ruled out or fixed:
-  the swap-back loop between items of different widths (positions now come
-  from pointer vs. item midpoints, per section: `ZoneDropDelegate`), redundant
-  `@Published` writes (`EditorSession.set`), the inspector and library
-  redrawing on every reorder, saves/bar reloads mid-drag (`holdsSaves`), and
-  the 0.5s snapshot refresh (paused while dragging). Next suspects: the
-  animated relayout of the horizontal `ScrollView` zones, and the
-  `GeometryReader` preference pass on every chip during that animation.
-
-  Not reproduced or profiled yet (2026-12-22): simulated drags don't reach
-  SwiftUI's drop delegates, and the live app wasn't sampled. What the code
-  shows, as experiments to try in this order (all in `BarCanvas.swift`):
-  1. Each swap is `withAnimation(.easeInOut(duration: 0.15)) { document.place }`
-     in `ZoneDropDelegate.reposition`, and `place` publishes `document.items`,
-     which every view observing the document recomputes. A drag across several
-     items starts a new 0.15 s animation per swap, each restarting the last.
-     Try the swap without `withAnimation` first: if the stutter goes, the cost
-     is the animated relayout, not the model.
-  2. The left and right zones are `ScrollView(.horizontal)` with
-     `.fixedSize(horizontal: true)`: a scroll view sized to its content never
-     scrolls, but still measures its content twice on every layout. A plain
-     `HStack` there (keeping `.coordinateSpace(name: align)`) removes a nested
-     scroll view from each relayout during the animation.
-  3. Every chip has its own `GeometryReader` background reporting
-     `ChipFramesKey`, merged into one dictionary per layout pass, and
-     `onPreferenceChange` rewrites both frame dictionaries for every chip.
-     `anchorPreference(key:value: .bounds)` per chip, resolved once in an
-     `overlayPreferenceValue`, is lighter; or skip unchanged frames.
-  4. Instruments' SwiftUI template (needs Xcode) would settle it: look for
-     body recomputations of `SettingsView`/`BarCanvas` per pointer move.
+* **Settings bar: dragging sometimes lagged; to confirm by hand.** Profiled
+  2026-12-22 by sending fake `NSDraggingInfo` moves to the AppKit views SwiftUI
+  makes for drop targets, which does run the real drop delegates. Most of a swap's
+  cost was the inspector and the library's tiles being rebuilt each time; they are
+  now left alone during a drag (`ItemInspector.==`, `LibraryTiles`). Work per swap
+  fell 32% (right section) and 51% (center), and stalls over a frame nearly went.
+  Not the cause: the zones' `ScrollView`s (0-2%) and the chip frame preferences
+  (once per swap). What's left is mostly the 0.15 s swap animation: if a real drag
+  still stutters, try `ZoneDropDelegate.reposition` without `withAnimation`.
 
 ## Energy and correctness pass (2026-12-22)
 
@@ -61,33 +38,24 @@ Done (see the commits for evidence and details):
   format check and `RepeatingTimer`. `MTMR.xcodeproj` removed; `make` is the
   only build.
 
+Also done: item creation moved to `BarItemFactory`, with tests; countdowns end on
+time with the displays asleep (`DeadlineTimer`); the remaining timers pause; Settings'
+previews stop when its window can't be seen (`WindowVisibility`); each shell script has
+its own queue; the network item follows the primary interface; weather asks for a
+location only when it refreshes; widgets share their drawing, panels and accessibility.
+
 Left:
 
-* **Extract item creation from `TouchBarController`** into its own type
-  (`BarItemFactory`: `createItem`, `identifierBase`, the action closures), with
-  tests that build each item type from JSON and check its class and keys. Not
-  done yet because new item types were being added to that switch at the same
-  time; do it when no one else is editing `TouchBarController.swift`. Items
-  that start work in `init` (timers, `PerformanceStats.use()`, processes) will
-  need that work started lazily (or a test mode) before tests can build them.
-* Timers not yet on `RepeatingTimer` (they keep running while the displays
-  sleep): Disk (5 s), Clipboard history (0.75 s), Timer/Pomodoro ticks while
-  running, cards auto-rotation, the battery and performance panels while open,
-  battery history (60 s, by design).
-* Settings' CPU page preview (`PerformancePanelPreviewModel.shared`) keeps its
-  `PerformancePanelContent` after Settings closes, and with it a
-  `PerformanceStats.use()`; it should drop `content` in `stop()`.
-* `ShellScriptTouchBarItem`s share one serial queue: one slow script delays
-  every other script item. The network item reads `en0` only.
-* Weather keeps continuous location updates while on the bar; significant-change
-  updates would do.
+* Items that start work in `init` (timers, `PerformanceStats.use()`, processes, audio
+  listeners) aren't built in tests; they need that work started lazily, or a test mode.
+  Clusters and cards take a `TouchBarController`, so they aren't either.
+* Battery history keeps sampling (60 s) while the displays sleep, by design.
 
 ## TODOs
 
 * try view controllers on `NSCustomTouchBarItem` instead of subclassing item itself
 * try move away from enums when parse preset – enums are hard to extend
 * find better way to hide bar items
-* extract bar items creating from TouchBarController to separate class, cover with tests (plan above)
 
 
 ### Roadmap

@@ -41,6 +41,8 @@ final class DiskBarItem: CustomButtonTouchBarItem, TearDownable {
         var ejectable: Bool
     }
 
+    override class var spokenName: String? { "Disk" }
+
     private let path: String
     private let show: Show
     private let design: Design
@@ -144,16 +146,10 @@ final class DiskBarItem: CustomButtonTouchBarItem, TearDownable {
         let image = NSImage(size: size, flipped: true) { _ in
             text.draw(at: .zero)
             let track = NSRect(x: 0, y: size.height - barHeight, width: size.width, height: barHeight)
-            NSColor(white: 1, alpha: 0.22).setFill()
-            NSBezierPath(roundedRect: track, xRadius: barHeight / 2, yRadius: barHeight / 2).fill()
-            if used > 0 {
-                var fill = track
-                fill.size.width = max(barHeight, track.width * used)
-                color.setFill()
-                NSBezierPath(roundedRect: fill, xRadius: barHeight / 2, yRadius: barHeight / 2).fill()
-            }
+            StripeReadout.drawBar(in: track, fraction: used, color: color, least: barHeight)
             return true
         }
+        image.accessibilityDescription = text.string
         return StripeReadout.attachment(image, size: size)
     }
 
@@ -161,18 +157,7 @@ final class DiskBarItem: CustomButtonTouchBarItem, TearDownable {
     private static func ring(used: CGFloat, color: NSColor) -> NSAttributedString {
         let size = NSSize(width: 16, height: 16)
         let image = NSImage(size: size, flipped: false) { _ in
-            let center = NSPoint(x: 8, y: 8), radius: CGFloat = 6.5
-            let track = NSBezierPath(ovalIn: NSRect(x: 8 - radius, y: 8 - radius, width: radius * 2, height: radius * 2))
-            track.lineWidth = 2.2
-            NSColor(white: 1, alpha: 0.22).setStroke()
-            track.stroke()
-            guard used > 0 else { return true }
-            let arc = NSBezierPath()
-            arc.appendArc(withCenter: center, radius: radius, startAngle: 90, endAngle: 90 - 360 * max(used, 0.03), clockwise: true)
-            arc.lineWidth = 2.2
-            arc.lineCapStyle = .round
-            color.setStroke()
-            arc.stroke()
+            StripeReadout.drawRing(in: NSRect(x: 1.5, y: 1.5, width: 13, height: 13), lineWidth: 2.2, fraction: used, color: color, least: 0.03)
             return true
         }
         return StripeReadout.attachment(image, size: size)
@@ -226,8 +211,8 @@ final class DiskBarItem: CustomButtonTouchBarItem, TearDownable {
     private func showPanel(_ volumes: [Volume]) {
         var choices: [ChoiceBar.Choice] = volumes.map { volume in
             let freeShare = volume.free / volume.total
-            let meter = PanelMeter(fraction: CGFloat(min(max(1 - freeShare, 0), 1)), color: color(freeShare: freeShare))
-            meter.widthAnchor.constraint(equalToConstant: 44).isActive = true
+            let meter = PanelMeter(fraction: CGFloat(min(max(1 - freeShare, 0), 1)), color: color(freeShare: freeShare),
+                                   width: PanelMeter.tileWidth)
             return ChoiceBar.Choice(caption: volume.name, value: tileValue(volume), accessory: meter)
         }
         for volume in volumes where volume.ejectable {

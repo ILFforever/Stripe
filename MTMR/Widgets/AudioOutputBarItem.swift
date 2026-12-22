@@ -34,6 +34,12 @@ final class AudioOutputBarItem: CustomButtonTouchBarItem, TearDownable {
         case volume
     }
 
+    override class var spokenName: String? { "Sound output" }
+    override var spokenReading: String? {
+        let volume = design == .volume ? String(format: "volume %.0f%%", VolumeViewController.getInputGain() * 100) : nil
+        return [AudioOutputs.current?.name, volume].compactMap { $0 }.joined(separator: ", ")
+    }
+
     private let showName: Bool
     private let design: Design
     private let closeSide: Align
@@ -82,8 +88,8 @@ final class AudioOutputBarItem: CustomButtonTouchBarItem, TearDownable {
         if style.symbol == nil { image = stripeSymbol(current?.symbol ?? "speaker.wave.2") }
         switch design {
         case .today:
-            attributedTitle = showName && current != nil
-                ? ChoiceBar.title(current!.name, maxWidth: theme.choices.maxTextWidth) : NSAttributedString()
+            attributedTitle = current.flatMap { showName ? ChoiceBar.title($0.name, maxWidth: theme.choices.maxTextWidth) : nil }
+                ?? NSAttributedString()
         case .icon:
             attributedTitle = NSAttributedString()
         case .volume:
@@ -102,20 +108,10 @@ final class AudioOutputBarItem: CustomButtonTouchBarItem, TearDownable {
     private static func meterTitle(_ fraction: CGFloat) -> NSAttributedString {
         let size = NSSize(width: 28, height: 3)
         let image = NSImage(size: size, flipped: false) { rect in
-            let radius = rect.height / 2
-            NSColor(white: 1, alpha: 0.18).setFill()
-            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
-            let level = min(max(fraction, 0), 1)
-            guard level > 0 else { return true }
-            NSColor.white.setFill()
-            let filled = NSRect(x: 0, y: 0, width: max(rect.height, rect.width * level), height: rect.height)
-            NSBezierPath(roundedRect: filled, xRadius: radius, yRadius: radius).fill()
+            StripeReadout.drawBar(in: rect, fraction: fraction, color: .white, track: NSColor(white: 1, alpha: 0.18), least: rect.height)
             return true
         }
-        let attachment = NSTextAttachment()
-        attachment.image = image
-        attachment.bounds = NSRect(x: 0, y: 3, width: size.width, height: size.height)
-        return NSAttributedString(attachment: attachment)
+        return StripeReadout.inline(image, y: 3)
     }
 
     private func openList() {
@@ -171,11 +167,11 @@ final class AudioOutputBarItem: CustomButtonTouchBarItem, TearDownable {
         slider.floatValue = VolumeViewController.getInputGain() * 100
         slider.target = self
         slider.action = #selector(sliderMoved(_:))
+        slider.setAccessibilityLabel("Volume")
         slider.widthAnchor.constraint(equalToConstant: 150).isActive = true
         panelSlider = slider
         func icon(_ name: String) -> NSImageView {
-            let view = NSImageView(image: NSImage(systemSymbolName: name, accessibilityDescription: nil)?
-                .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 12, weight: .regular)) ?? NSImage())
+            let view = NSImageView(image: NSImage.symbol(name, size: 12) ?? NSImage())
             view.contentTintColor = Theme.current.chrome.secondaryText
             view.setContentHuggingPriority(.required, for: .horizontal)
             return view
@@ -378,8 +374,8 @@ enum AudioOutputs {
         return AudioObjectGetPropertyData(id, &address, 0, nil, &size, &hidden) == noErr && hidden != 0
     }
 
-    fileprivate static func address(_ selector: AudioObjectPropertySelector,
-                                    scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal) -> AudioObjectPropertyAddress {
+    static func address(_ selector: AudioObjectPropertySelector,
+                        scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal) -> AudioObjectPropertyAddress {
         AudioObjectPropertyAddress(mSelector: selector, mScope: scope, mElement: kAudioObjectPropertyElementMain)
     }
 }

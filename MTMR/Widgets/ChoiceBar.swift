@@ -44,6 +44,8 @@ final class ChoiceBar: NSObject, NSTouchBarDelegate {
         var dimmed = false
         /// A divider before the tile, starting a group.
         var dividerBefore = false
+        /// What VoiceOver reads for a tile whose caption and value don't say it (a picture's).
+        var spokenName: String?
         /// A picture shown alone and centered, in place of the caption and value (a window layout). Give it a width and a height.
         var picture: NSView?
 
@@ -173,24 +175,15 @@ final class ChoiceBar: NSObject, NSTouchBarDelegate {
         natural.isActive = true
         scroller.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-        let back = PanelBackButton(pointing: closeSide) { [weak self] in self?.close() }
-        let divider = PanelDivider()
         let rest = DismissArea { [weak self] in self?.close() }
         // The tiles sit by the chevron, at the key's end of the bar.
-        var views: [NSView] = closeSide == .left ? [back, divider, scroller, rest] : [rest, scroller, divider, back]
+        var views: [NSView] = closeSide == .left ? [scroller, rest] : [rest, scroller]
         if let end = end {
             // Mirrors with the side: tiles | control | chevron, or chevron | control | tiles.
             views.insert(contentsOf: closeSide == .left ? [end, PanelDivider()] : [PanelDivider(), end],
-                         at: 2)
+                         at: closeSide == .left ? 0 : 2)
         }
-        let stack = NSStackView(views: views)
-        stack.orientation = .horizontal
-        stack.distribution = .fill
-        stack.spacing = 6
-        stack.setCustomSpacing(4, after: closeSide == .left ? back : divider)
-        stack.edgeInsets = NSEdgeInsets(top: 0, left: 4, bottom: 0, right: 4)
-        stack.setHuggingPriority(.init(1), for: .horizontal)
-        let slab = PanelSlab(content: stack)
+        let slab = PanelSlab(content: PanelRow(views, back: closeSide, backGap: 4) { [weak self] in self?.close() })
         self.slab = slab
 
         slab.alphaValue = 0
@@ -227,13 +220,8 @@ final class ChoiceBar: NSObject, NSTouchBarDelegate {
     /// An SF Symbol and a word as a tile's value ("⏸ Pause"), in `color`.
     static func control(_ symbol: String, _ word: String, color: NSColor = .white) -> NSAttributedString {
         let result = NSMutableAttributedString()
-        if let glyph = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
-            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 12, weight: .semibold)
-                .applying(NSImage.SymbolConfiguration(paletteColors: [color]))) {
-            let attachment = NSTextAttachment()
-            attachment.image = glyph
-            attachment.bounds = NSRect(x: 0, y: -1.5, width: glyph.size.width, height: glyph.size.height)
-            result.append(NSAttributedString(attachment: attachment))
+        if let glyph = NSImage.symbol(symbol, size: 12, weight: .semibold, color: color) {
+            result.append(StripeReadout.inline(glyph, y: -1.5))
             result.append(NSAttributedString(string: " "))
         }
         result.append(NSAttributedString(string: word, attributes: [
@@ -291,6 +279,8 @@ private final class ChoiceTile: PanelPressView {
     /// Set by the panel when the choice has a hold action.
     var onHold: (() -> Void)?
     private var pressStart = Date.distantPast
+    /// The caption and mark as words, or the choice's own spoken name.
+    private let name: String
 
     /// `plain`: no fill, the caption as a gray word beside the value (a strip's reading).
     init(_ choice: ChoiceBar.Choice, plain: Bool = false, onTap: @escaping () -> Void) {
@@ -298,7 +288,10 @@ private final class ChoiceTile: PanelPressView {
         self.plain = plain
         lit = choice.lit
         self.onTap = onTap
+        let words = choice.captionText.map { CustomButtonTouchBarItem.spoken($0) } ?? choice.caption
+        name = choice.spokenName ?? [words, choice.mark ?? ""].filter { !$0.isEmpty }.joined(separator: ", ")
         super.init(frame: .zero)
+        if !tappable { setAccessibilityRole(.staticText) }
         if choice.dimmed { alphaValue = 0.6 }
         let chrome = Theme.current.chrome
         if plain {
@@ -347,11 +340,11 @@ private final class ChoiceTile: PanelPressView {
 
         let caption = PanelTile.caption()
         let captionText = NSMutableAttributedString(string: choice.caption.uppercased(), attributes: [
-            .font: caption.font!, .foregroundColor: choice.lit ? NSColor(white: 1, alpha: 0.75) : chrome.captionText,
+            .font: PanelTile.captionFont, .foregroundColor: choice.lit ? NSColor(white: 1, alpha: 0.75) : chrome.captionText,
         ])
         if let mark = choice.mark {
             captionText.append(NSAttributedString(string: (choice.caption.isEmpty ? "" : " · ") + mark.uppercased(), attributes: [
-                .font: caption.font!, .foregroundColor: choice.markColor ?? Theme.current.choices.current,
+                .font: PanelTile.captionFont, .foregroundColor: choice.markColor ?? Theme.current.choices.current,
             ]))
         }
         caption.attributedStringValue = choice.captionText ?? captionText
@@ -414,6 +407,11 @@ private final class ChoiceTile: PanelPressView {
         valueLabel?.attributedStringValue = value
     }
 
+    /// A control has no caption: its value is its name ("Pause").
+    override func accessibilityLabel() -> String? { name.isEmpty ? spokenValue : name }
+    override func accessibilityValue() -> Any? { name.isEmpty ? nil : spokenValue }
+    private var spokenValue: String? { valueLabel.map { CustomButtonTouchBarItem.spoken($0.attributedStringValue) } }
+
     override func pressBegan(at _: NSPoint) -> Bool {
         pressStart = Date()
         return tappable
@@ -421,32 +419,5 @@ private final class ChoiceTile: PanelPressView {
 
     override func released(at _: NSPoint) {
         if let onHold = onHold, Date().timeIntervalSince(pressStart) >= 0.5 { onHold() } else { onTap() }
-    }
-}
-
-/// A thin level meter for a panel tile: a track and a fill in `color`.
-final class PanelMeter: NSView {
-    var fraction: CGFloat { didSet { needsDisplay = true } }
-    var color: NSColor { didSet { needsDisplay = true } }
-
-    init(fraction: CGFloat, color: NSColor) {
-        self.fraction = fraction
-        self.color = color
-        super.init(frame: .zero)
-        heightAnchor.constraint(equalToConstant: Theme.current.chrome.trackHeight).isActive = true
-    }
-
-    required init?(coder _: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    override func draw(_: NSRect) {
-        let radius = bounds.height / 2
-        Theme.current.chrome.track.setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
-        guard fraction > 0 else { return }
-        color.setFill()
-        let filled = NSRect(x: 0, y: 0, width: max(bounds.height, bounds.width * min(fraction, 1)), height: bounds.height)
-        NSBezierPath(roundedRect: filled, xRadius: radius, yRadius: radius).fill()
     }
 }

@@ -67,6 +67,7 @@ final class RepeatingTimer {
     private let alignment: TimeInterval?
     private let modes: [RunLoop.Mode]
     private let pausesWhileAsleep: Bool
+    private let firesOnWake: Bool
     private let block: () -> Void
     private var timer: Timer?
     private var observers: [NSObjectProtocol] = []
@@ -80,13 +81,16 @@ final class RepeatingTimer {
     ///   - common: keep firing while a finger is on the bar (the run loop is then
     ///     tracking touches, and default-mode timers wait).
     ///   - pausesWhileAsleep: stop while the displays sleep, firing on wake.
+    ///   - firesOnWake: false for steps rather than readouts (a deck turning to its
+    ///     next card): the first firing is then a whole interval after waking.
     init(interval: TimeInterval, tolerance: TimeInterval? = nil, aligned: Bool = false, common: Bool = false,
-         pausesWhileAsleep: Bool = true, _ block: @escaping () -> Void) {
+         pausesWhileAsleep: Bool = true, firesOnWake: Bool = true, _ block: @escaping () -> Void) {
         self.interval = max(interval, 0.01)
         self.tolerance = tolerance ?? interval / 10
         alignment = aligned ? self.interval : nil
         modes = common ? [.common] : [.default]
         self.pausesWhileAsleep = pausesWhileAsleep
+        self.firesOnWake = firesOnWake
         self.block = block
         if pausesWhileAsleep {
             observers.append(NotificationCenter.default.addObserver(forName: BarActivity.didChange, object: nil, queue: .main) {
@@ -115,7 +119,7 @@ final class RepeatingTimer {
 
     private func activityChanged() {
         if BarActivity.shared.isAwake {
-            restart(firingNow: true)
+            restart(firingNow: firesOnWake)
         } else {
             timer?.invalidate()
             timer = nil
@@ -150,6 +154,54 @@ final class RepeatingTimer {
         }
         timer.tolerance = tolerance
         for mode in modes { RunLoop.main.add(timer, forMode: mode) }
+        self.timer = timer
+    }
+}
+
+/// Fires once, at a time on the clock, whether or not the bar can be seen: the
+/// end of a countdown, which must not wait for a RepeatingTimer's next tick.
+///
+/// A plain Timer stands still while the Mac sleeps, and would then fire late by
+/// as long as it slept. This one is set again on waking, and when the clock changes.
+final class DeadlineTimer {
+    private let date: Date
+    private let block: () -> Void
+    private var timer: Timer?
+    private var observers: [(center: NotificationCenter, token: NSObjectProtocol)] = []
+
+    init(at date: Date, _ block: @escaping () -> Void) {
+        self.date = date
+        self.block = block
+        for (center, name) in [(NSWorkspace.shared.notificationCenter, NSWorkspace.didWakeNotification),
+                               (NotificationCenter.default, Notification.Name.NSSystemClockDidChange)] {
+            observers.append((center, center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                self?.schedule()
+            }))
+        }
+        schedule()
+    }
+
+    deinit {
+        invalidate()
+    }
+
+    func invalidate() {
+        timer?.invalidate()
+        timer = nil
+        observers.forEach { $0.center.removeObserver($0.token) }
+        observers = []
+    }
+
+    /// A date already past fires on the next turn of the run loop, never from `init`.
+    private func schedule() {
+        timer?.invalidate()
+        let timer = Timer(fire: date, interval: 0, repeats: false) { [weak self] _ in
+            guard let self = self else { return }
+            self.invalidate()
+            self.block()
+        }
+        // Also while a finger is on the bar.
+        RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
     }
 }

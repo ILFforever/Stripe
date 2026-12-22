@@ -62,6 +62,7 @@ keeps the permission across rebuilds. Without it, builds fall back to ad-hoc.
 | `~/Library/Application Support/Stripe/items.json` | The main preset |
 | `.../Stripe/apps/<bundle-id>.json` | Per-app presets |
 | `MTMR/TouchBarController.swift` | Builds and shows the bar |
+| `MTMR/BarItemFactory.swift` | Item definitions → the items on the bar |
 | `MTMR/ItemsParsing.swift` | Preset JSON → item definitions |
 | `MTMR/ItemStyle.swift` | Per-item styling, on-state and haptic keys |
 | `ITEMS.md` | Rulebook: each kind of item, its states, and which keys apply |
@@ -138,6 +139,13 @@ to stderr), so `log` works however Stripe was launched.
   tolerance, stops while the displays sleep and fires on waking, and can tick on
   the minute. Shared samplers (`PerformanceStats`) run only while something holds
   a `use()` token.
+- What must happen at a set time whether or not the bar can be seen (a countdown's
+  end) uses `DeadlineTimer`, in the same file.
+- Draw with the shared pieces: `Accent` and `Theme` for colors, `StripeReadout` for
+  meters, rings and two-line titles, `BarPanel`, `PanelRow` and `PanelTile` for panels,
+  `SliderBarItem` for sliders.
+- Give items a `spokenName` (and `spokenReading` if they draw a reading) for VoiceOver;
+  custom-drawn controls need an accessibility label.
 - Only set an item's `image` or `minimumTitleWidth` when it changed: each set
   redraws or relays out the key, and polling items did it every second.
 - Only one system-modal bar shows at a time, and `NSPopoverTouchBarItem` can't open

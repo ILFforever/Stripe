@@ -100,14 +100,14 @@ class PopoverBarItem: CustomButtonTouchBarItem, NSTouchBarDelegate, TearDownable
 
     private(set) var isExpanded = false
 
-    @objc func expand() {
+    func expand() {
         guard !isExpanded else { return }
         isExpanded = true
         TouchBarController.shared.showSubBar(identifiers: [expandedIdentifier], delegate: self)
         scheduleAutoClose()
     }
 
-    @objc func collapse() {
+    func collapse() {
         autoCloseTimer?.invalidate()
         guard isExpanded else { return }
         isExpanded = false
@@ -277,31 +277,6 @@ class HoldSlideGestureRecognizer: NSGestureRecognizer {
     }
 }
 
-/// Fills the unused part of an expanded bar; tapping it closes the popover.
-/// It has no intrinsic width, so the stack stretches it over the leftover space.
-class DismissArea: NSView {
-    private let onTap: () -> Void
-
-    init(onTap: @escaping () -> Void) {
-        self.onTap = onTap
-        super.init(frame: .zero)
-        setContentHuggingPriority(.init(1), for: .horizontal)
-        setContentCompressionResistancePriority(.init(1), for: .horizontal)
-        heightAnchor.constraint(equalToConstant: 30).isActive = true
-        let tap = NSClickGestureRecognizer(target: self, action: #selector(tapped))
-        tap.allowedTouchTypes = .direct
-        addGestureRecognizer(tap)
-    }
-
-    required init?(coder _: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    @objc private func tapped() {
-        onTap()
-    }
-}
-
 /// The close button of an expanded popover: a circle with a ✕, drawn at the
 /// theme's size and vertically centered in the bar. A plain view rather than a
 /// button, since NSButton on the Touch Bar insists on full bar height.
@@ -319,6 +294,9 @@ class CloseButtonView: NSView {
         let tap = NSClickGestureRecognizer(target: self, action: #selector(tapped))
         tap.allowedTouchTypes = .direct
         addGestureRecognizer(tap)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
+        setAccessibilityLabel("Close")
     }
 
     required init?(coder _: NSCoder) {
@@ -327,7 +305,7 @@ class CloseButtonView: NSView {
 
     override var intrinsicContentSize: NSSize {
         // A little wider than the circle so it's easy to hit.
-        return NSSize(width: theme.diameter + 8, height: 30)
+        return NSSize(width: theme.diameter + 8, height: ItemStyle.barHeight)
     }
 
     override func draw(_: NSRect) {
@@ -336,10 +314,7 @@ class CloseButtonView: NSView {
         (pressed ? theme.background.blended(withFraction: 0.3, of: .black) ?? theme.background : theme.background).setFill()
         NSBezierPath(ovalIn: circle).fill()
 
-        let config = NSImage.SymbolConfiguration(pointSize: theme.glyphSize, weight: .heavy)
-            .applying(NSImage.SymbolConfiguration(paletteColors: [theme.glyph]))
-        guard let glyph = NSImage(systemSymbolName: "xmark", accessibilityDescription: "Close")?
-            .withSymbolConfiguration(config) else { return }
+        guard let glyph = NSImage.symbol("xmark", size: theme.glyphSize, weight: .heavy, color: theme.glyph) else { return }
         let size = glyph.size
         glyph.draw(in: NSRect(x: circle.midX - size.width / 2, y: circle.midY - size.height / 2,
                               width: size.width, height: size.height))
@@ -358,6 +333,11 @@ class CloseButtonView: NSView {
     override func touchesCancelled(with event: NSEvent) {
         pressed = false
         super.touchesCancelled(with: event)
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        onTap()
+        return true
     }
 
     @objc private func tapped() {

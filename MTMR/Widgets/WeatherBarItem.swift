@@ -5,143 +5,115 @@
 //  Created by Daniel Apatin on 18.04.2018.
 //  Copyright © 2018 Anton Palgunov. All rights reserved.
 //
+//  The weather where the Mac is, from OpenWeather every "refreshInterval"
+//  seconds. Stays hidden without a reading.
+//
+//    { "type": "weather", "api_key": "…", "units": "metric", "icon_type": "images", "refreshInterval": 1800 }
+//
+//  "api_key": your own OpenWeather key, rather than the shared one.
+//  "units": "metric", "imperial" or "standard". "icon_type": "text" or "images", for MTMR's look.
+//
 
 import Cocoa
-import CoreLocation
 
-class WeatherBarItem: CustomButtonTouchBarItem, CLLocationManagerDelegate, TearDownable {
+class WeatherBarItem: CustomButtonTouchBarItem, TearDownable {
+    override class var spokenName: String? { "Weather" }
+
     private let activity: NSBackgroundActivityScheduler
-    private var units: String
-    private var api_key: String
-    private var units_str = "°F"
-    private var prev_location: CLLocation!
-    private var location: CLLocation!
-    private let iconsImages = ["01d": "☀️", "01n": "☀️", "02d": "⛅️", "02n": "⛅️", "03d": "☁️", "03n": "☁️", "04d": "☁️", "04n": "☁️", "09d": "⛅️", "09n": "⛅️", "10d": "🌦", "10n": "🌦", "11d": "🌩", "11n": "🌩", "13d": "❄️", "13n": "❄️", "50d": "🌫", "50n": "🌫"]
-    private let iconsText = ["01d": "☀", "01n": "☀", "02d": "☁", "02n": "☁", "03d": "☁", "03n": "☁", "04d": "☁", "04n": "☁", "09d": "☂", "09n": "☂", "10d": "☂", "10n": "☂", "11d": "☈", "11n": "☈", "13d": "☃", "13n": "☃", "50d": "♨", "50n": "♨"]
-    private var iconsSource: Dictionary<String, String>
-
-    private var manager: CLLocationManager!
+    private var place: WeatherLocation?
+    private let units: String
+    private let apiKey: String
+    private var request: URLSessionDataTask?
+    private static let iconImages = ["01d": "☀️", "01n": "☀️", "02d": "⛅️", "02n": "⛅️", "03d": "☁️", "03n": "☁️", "04d": "☁️", "04n": "☁️", "09d": "⛅️", "09n": "⛅️", "10d": "🌦", "10n": "🌦", "11d": "🌩", "11n": "🌩", "13d": "❄️", "13n": "❄️", "50d": "🌫", "50n": "🌫"]
+    private static let iconTexts = ["01d": "☀", "01n": "☀", "02d": "☁", "02n": "☁", "03d": "☁", "03n": "☁", "04d": "☁", "04n": "☁", "09d": "☂", "09n": "☂", "10d": "☂", "10n": "☂", "11d": "☈", "11n": "☈", "13d": "☃", "13n": "☃", "50d": "♨", "50n": "♨"]
+    private let icons: [String: String]
 
     init(identifier: NSTouchBarItem.Identifier, interval: TimeInterval, units: String, api_key: String, icon_type: String? = "text") {
         activity = NSBackgroundActivityScheduler(identifier: "\(identifier.rawValue).updatecheck")
         activity.interval = interval
         self.units = units
-        self.api_key = api_key
+        apiKey = api_key
 
-        if self.units == "metric" {
-            units_str = "°C"
-        }
-
-        if self.units == "imperial" {
-            units_str = "°F"
-        }
-
-        if icon_type == "images" {
-            iconsSource = iconsImages
-        } else {
-            iconsSource = iconsText
-        }
+        icons = icon_type == "images" ? WeatherBarItem.iconImages : WeatherBarItem.iconTexts
 
         super.init(identifier: identifier, title: "")
         hideUntilFirstTitle()
 
-        let status = CLLocationManager.authorizationStatus()
-        if status == .restricted || status == .denied {
-            print("User permission not given")
-            return
-        }
-
-        if !CLLocationManager.locationServicesEnabled() {
-            print("Location services not enabled")
-            return
-        }
+        guard let place = WeatherLocation.ifAllowed(ready: { [weak self] in self?.updateWeather() }) else { return }
+        self.place = place
 
         activity.repeats = true
         activity.qualityOfService = .utility
         // Weakly: the scheduler holds this block, so a strong capture kept the item
         // (and its updates) alive after the bar replaced it.
         activity.schedule { [weak self] (completion: NSBackgroundActivityScheduler.CompletionHandler) in
-            self?.updateWeather()
+            // The scheduler calls this off the main thread.
+            DispatchQueue.main.async { self?.place?.locate() }
             completion(NSBackgroundActivityScheduler.Result.finished)
         }
-        updateWeather()
-
-        manager = CLLocationManager()
-        manager.delegate = self
-        manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
-        manager.startUpdatingLocation()
+        place.locate()
     }
 
     required init?(coder _: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }
 
-    @objc func updateWeather() {
-        if location != nil {
-            let urlRequest = URLRequest(url: URL(string: "https://api.openweathermap.org/data/2.5/weather?lat=\(location.coordinate.latitude)&lon=\(location.coordinate.longitude)&units=\(units)&appid=\(api_key)")!)
-
-            let task = URLSession.shared.dataTask(with: urlRequest) { data, _, error in
-
-                // A reply that isn't the expected JSON object is skipped, not a crash.
-                if error == nil, let data = data {
-                    do {
-                        guard let json = try JSONSerialization.jsonObject(with: data, options: .mutableContainers) as? [String: AnyObject] else { return }
-//                        print(json)
-                        var temperature: Int!
-                        var condition_icon = ""
-                        var iconCode = ""
-                        var low: Int?, high: Int?
-
-                        if let main = json["main"] as? [String: AnyObject] {
-                            if let temp = main["temp"] as? Double {
-                                temperature = Int(temp)
-                            }
-                            low = (main["temp_min"] as? Double).map { Int($0.rounded()) }
-                            high = (main["temp_max"] as? Double).map { Int($0.rounded()) }
-                        }
-
-                        if let weather = json["weather"] as? NSArray, let item = weather.firstObject as? NSDictionary,
-                           let icon = item["icon"] as? String {
-                            iconCode = icon
-                            if let test = self.iconsSource[icon] {
-                                condition_icon = test
-                            }
-                        }
-
-                        if temperature != nil {
-                            DispatchQueue.main.async {
-                                if self.theme.stripeWidgets {
-                                    self.showStripe(temperature: temperature, icon: iconCode, low: low, high: high)
-                                } else {
-                                    self.setWeather(text: "\(condition_icon) \(temperature!)\(self.units_str)")
-                                }
-                            }
-                        }
-                    } catch let jsonError {
-                        print(jsonError.localizedDescription)
-                    }
-                }
-            }
-
-            task.resume()
-        }
+    /// One reply from OpenWeather.
+    struct Reading: Equatable {
+        var temperature: Int
+        /// OpenWeather's code for the condition ("01d"); empty when it's missing.
+        var icon = ""
+        var low: Int?
+        var high: Int?
     }
 
-    func setWeather(text: String) {
-        title = text
+    static func url(latitude: Double, longitude: Double, units: String, apiKey: String) -> URL? {
+        var components = URLComponents(string: "https://api.openweathermap.org/data/2.5/weather")
+        components?.queryItems = [URLQueryItem(name: "lat", value: "\(latitude)"), URLQueryItem(name: "lon", value: "\(longitude)"),
+                                  URLQueryItem(name: "units", value: units), URLQueryItem(name: "appid", value: apiKey)]
+        return components?.url
+    }
+
+    /// Nil when the reply isn't a weather report (an error, a captive portal's page).
+    static func parse(_ data: Data) -> Reading? {
+        guard let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let main = json["main"] as? [String: Any], let temperature = main["temp"] as? Double else { return nil }
+        let condition = (json["weather"] as? [[String: Any]])?.first
+        return Reading(temperature: Int(temperature), icon: condition?["icon"] as? String ?? "",
+                       low: (main["temp_min"] as? Double).map { Int($0.rounded()) },
+                       high: (main["temp_max"] as? Double).map { Int($0.rounded()) })
+    }
+
+    private func updateWeather() {
+        guard let here = place?.current?.coordinate,
+              let url = WeatherBarItem.url(latitude: here.latitude, longitude: here.longitude, units: units, apiKey: apiKey) else { return }
+        request?.cancel()
+        request = URLSession.shared.dataTask(with: url) { [weak self] data, _, _ in
+            guard let reading = data.flatMap(WeatherBarItem.parse) else { return }
+            DispatchQueue.main.async { self?.show(reading) }
+        }
+        request?.resume()
+    }
+
+    private func show(_ reading: Reading) {
+        if theme.stripeWidgets {
+            showStripe(reading)
+        } else {
+            title = "\(icons[reading.icon] ?? "") \(reading.temperature)\(units == "metric" ? "°C" : "°F")"
+        }
     }
 
     /// Stripe's weather: the condition as a colored symbol, the temperature in
     /// bold, and the day's high and low stacked small beside it.
-    private func showStripe(temperature: Int, icon: String, low: Int?, high: Int?) {
-        let (symbol, color) = WeatherBarItem.condition(icon)
+    private func showStripe(_ reading: Reading) {
+        let (symbol, color) = WeatherBarItem.condition(reading.icon)
         if style.symbol == nil {
             image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
                 .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 16, weight: .regular)
                     .applying(NSImage.SymbolConfiguration(paletteColors: color)))
         }
-        let text = NSMutableAttributedString(attributedString: StripeReadout.figure("\(temperature)°"))
-        if let low = low, let high = high {
+        let text = NSMutableAttributedString(attributedString: StripeReadout.figure("\(reading.temperature)°"))
+        if let low = reading.low, let high = reading.high {
             text.append(StripeReadout.gap(5))
             text.append(StripeReadout.stacked(StripeReadout.small("H \(high)"), StripeReadout.small("L \(low)")))
         }
@@ -150,9 +122,8 @@ class WeatherBarItem: CustomButtonTouchBarItem, CLLocationManagerDelegate, TearD
 
     /// OpenWeather's icon code as an SF Symbol and its colors (day and night alike).
     static func condition(_ code: String) -> (String, [NSColor]) {
-        let sun = NSColor(srgbRed: 1, green: 0xD6 / 255, blue: 0x0A / 255, alpha: 1)
+        let sun = Accent.yellow, rain = Accent.cyan
         let cloud = NSColor(white: 0.9, alpha: 1)
-        let rain = NSColor(srgbRed: 0x64 / 255, green: 0xD2 / 255, blue: 1, alpha: 1)
         let night = code.hasSuffix("n")
         switch code.prefix(2) {
         case "01": return night ? ("moon.stars.fill", [cloud, sun]) : ("sun.max.fill", [sun])
@@ -166,28 +137,11 @@ class WeatherBarItem: CustomButtonTouchBarItem, CLLocationManagerDelegate, TearD
         }
     }
 
-    func locationManager(_: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        let lastLocation = locations.last!
-        location = lastLocation
-        if prev_location == nil {
-            updateWeather()
-        }
-        prev_location = lastLocation
-    }
-
-    func locationManager(_: CLLocationManager, didFailWithError error: Error) {
-        print(error)
-    }
-
-    func locationManager(_: CLLocationManager, didChangeAuthorization _: CLAuthorizationStatus) {
-//        print("inside didChangeAuthorization ");
-        updateWeather()
-    }
-    
     func tearDown() {
         activity.invalidate()
-        manager?.stopUpdatingLocation()
-        manager?.delegate = nil
+        request?.cancel()
+        place?.stop()
+        place = nil
     }
 
     deinit {

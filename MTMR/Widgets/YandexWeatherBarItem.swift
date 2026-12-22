@@ -5,14 +5,20 @@
 //  Created by bobrosoft on 22/07/2019.
 //  Copyright © 2018 Anton Palgunov. All rights reserved.
 //
+//  The weather where the Mac is, read from Yandex's weather page every
+//  "refreshInterval" seconds; a tap opens that page.
+//
+//    { "type": "yandexWeather", "refreshInterval": 1800 }
+//
 
 import Cocoa
-import CoreLocation
 
-class YandexWeatherBarItem: CustomButtonTouchBarItem, CLLocationManagerDelegate, TearDownable {
+class YandexWeatherBarItem: CustomButtonTouchBarItem, TearDownable {
+    override class var spokenName: String? { "Weather" }
+
     private let activity: NSBackgroundActivityScheduler
-    private let unitsStr = "°C"
-    private let iconsSource = [
+    private var place: WeatherLocation?
+    private static let icons = [
         "clear": "☀️",
         "mostly-clear": "🌤",
         "partly-cloudy": "⛅️",
@@ -29,9 +35,6 @@ class YandexWeatherBarItem: CustomButtonTouchBarItem, CLLocationManagerDelegate,
         "snow": "🌨",
         "fog": "🌫"
     ]
-    private var location: CLLocation!
-    private var prevLocation: CLLocation!
-    private var manager: CLLocationManager!
     private var updateWeatherTask: URLSessionDataTask?
 
     init(identifier: NSTouchBarItem.Identifier, interval: TimeInterval) {
@@ -41,114 +44,60 @@ class YandexWeatherBarItem: CustomButtonTouchBarItem, CLLocationManagerDelegate,
         super.init(identifier: identifier, title: "")
         hideUntilFirstTitle()
 
-        let status = CLLocationManager.authorizationStatus()
-        if status == .restricted || status == .denied {
-            print("User permission not given")
-            return
-        }
-
-        if !CLLocationManager.locationServicesEnabled() {
-            print("Location services not enabled")
-            return
-        }
+        guard let place = WeatherLocation.ifAllowed(ready: { [weak self] in self?.updateWeather() }) else { return }
+        self.place = place
 
         activity.repeats = true
         activity.qualityOfService = .utility
         // Weakly: the scheduler holds this block, so a strong capture kept the item
         // (and its updates) alive after the bar replaced it.
         activity.schedule { [weak self] (completion: NSBackgroundActivityScheduler.CompletionHandler) in
-            self?.updateWeather()
+            // The scheduler calls this off the main thread.
+            DispatchQueue.main.async { self?.place?.locate() }
             completion(NSBackgroundActivityScheduler.Result.finished)
         }
         updateWeather()
-
-        manager = CLLocationManager()
-        manager.delegate = self
-        manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
-        manager.startUpdatingLocation()
+        place.locate()
         
-        if actions.filter({ $0.trigger == .singleTap }).isEmpty {
-            actions.append(ItemAction(trigger: .singleTap) { [weak self] in self?.defaultTapAction() })
-        }
+        actions.append(ItemAction(trigger: .singleTap) { [weak self] in
+            if let url = self?.pageURL { NSWorkspace.shared.open(url) }
+        })
     }
 
     required init?(coder _: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }
 
-    @objc func updateWeather() {
-        var urlRequest = URLRequest(url: URL(string: getWeatherUrl())!)
-        urlRequest.addValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_14_4) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/75.0.3770.100 Safari/537.36", forHTTPHeaderField: "user-agent") // important for the right format
+    /// The temperature and condition on Yandex's page, as the key shows them; nil if they aren't on it.
+    static func parse(_ page: String) -> String? {
+        guard let temperature = page.matchingStrings(regex: "fact__temp.*?temp__value.*?>(.*?)<").first?.item(at: 1) else { return nil }
+        let condition = page.matchingStrings(regex: "\"condition\":\"(.*?)\"").first?.item(at: 1)
+        return "\(condition.map { icons[$0] ?? $0 } ?? "?") \(temperature)°C"
+    }
 
+    private func updateWeather() {
+        guard let url = pageURL else { return }
+        var request = URLRequest(url: url)
+        request.addValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_14_4) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/75.0.3770.100 Safari/537.36", forHTTPHeaderField: "user-agent") // important for the right format
         updateWeatherTask?.cancel()
-        updateWeatherTask = URLSession.shared.dataTask(with: urlRequest) { data, _, error in
-            guard error == nil, let response = data?.utf8string else {
-                return
-            }
-//            print(response)
-
-            var matches: [[String]]
-            var temperature: String?
-            matches = response.matchingStrings(regex: "fact__temp.*?temp__value.*?>(.*?)<")
-            temperature = matches.first?.item(at: 1)
-
-            var icon: String?
-            matches = response.matchingStrings(regex: "\"condition\":\"(.*?)\"")
-            icon = matches.first?.item(at: 1)
-            if let _ = icon, let test = self.iconsSource[icon!] {
-                icon = test
-            }
-
-            if temperature != nil {
-                DispatchQueue.main.async {
-                    self.setWeather(text: "\(icon ?? "?") \(temperature!)\(self.unitsStr)")
-                }
-            }
+        updateWeatherTask = URLSession.shared.dataTask(with: request) { [weak self] data, _, _ in
+            guard let text = (data?.utf8string).flatMap(YandexWeatherBarItem.parse) else { return }
+            DispatchQueue.main.async { self?.title = text }
         }
-
         updateWeatherTask?.resume()
     }
 
-    func getWeatherUrl() -> String {
-        if location != nil {
-            return "https://yandex.ru/pogoda/?lat=\(location.coordinate.latitude)&lon=\(location.coordinate.longitude)&lang=ru"
-        } else {
-            return "https://yandex.ru/pogoda/?lang=ru" // Yandex will try to determine your location by default
-        }
-    }
-
-    func setWeather(text: String) {
-        title = text
-    }
-
-    func defaultTapAction() {
-        print(getWeatherUrl())
-        if let url = URL(string: getWeatherUrl()) {
-            NSWorkspace.shared.open(url)
-        }
-    }
-
-    func locationManager(_: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        let lastLocation = locations.last!
-        location = lastLocation
-        if prevLocation == nil {
-            updateWeather()
-        }
-        prevLocation = lastLocation
-    }
-
-    func locationManager(_: CLLocationManager, didFailWithError error: Error) {
-        print(error)
-    }
-
-    func locationManager(_: CLLocationManager, didChangeAuthorization _: CLAuthorizationStatus) {
-        updateWeather()
+    /// The page for where the Mac is; until that's known, Yandex goes by its network address.
+    private var pageURL: URL? {
+        let here = place?.current.map { "lat=\($0.coordinate.latitude)&lon=\($0.coordinate.longitude)&" } ?? ""
+        return URL(string: "https://yandex.ru/pogoda/?\(here)lang=ru")
     }
 
     func tearDown() {
         activity.invalidate()
-        manager?.stopUpdatingLocation()
-        manager?.delegate = nil
+        updateWeatherTask?.cancel()
+        place?.stop()
+        place = nil
     }
 
     deinit {

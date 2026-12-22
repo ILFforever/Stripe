@@ -17,6 +17,24 @@
 
 import AppKit
 
+/// The colors Stripe's own designs share: Apple's dark-mode system colors, at
+/// fixed values, so a reading looks the same whatever the Mac's appearance.
+enum Accent {
+    static let green = rgb(0x30D158)
+    static let yellow = rgb(0xFFD60A)
+    static let orange = rgb(0xFF9F0A)
+    static let red = rgb(0xFF453A)
+    static let cyan = rgb(0x64D2FF)
+    static let blue = rgb(0x0A84FF)
+    static let indigo = rgb(0x5E5CE6)
+    /// The tile standing in for artwork when nothing plays.
+    static let emptyArtwork = rgb(0x2C2C2E)
+
+    static func rgb(_ hex: Int) -> NSColor {
+        NSColor(srgbRed: CGFloat(hex >> 16 & 0xFF) / 255, green: CGFloat(hex >> 8 & 0xFF) / 255, blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
+    }
+}
+
 struct Theme {
     enum Name: String, CaseIterable {
         case stripe, mtmr
@@ -91,7 +109,7 @@ struct Theme {
     /// devices, screenshot kinds, clipboard entries.
     struct Choices {
         /// The key of the choice in effect (the current output device).
-        var current = NSColor(srgbRed: 0x0A / 255, green: 0x84 / 255, blue: 1, alpha: 1)
+        var current = Accent.blue
         var spacing: CGFloat = 8
         /// The widest a text choice (a clipboard entry) gets before it's cut short.
         var maxTextWidth: CGFloat = 160
@@ -102,11 +120,11 @@ struct Theme {
     /// Colors of Stripe's own readouts and timers.
     struct Readouts {
         /// A timer counting down, and one that has finished.
-        var timer = NSColor(srgbRed: 1, green: 0x9F / 255, blue: 0x0A / 255, alpha: 1)
-        var timerDone = NSColor(srgbRed: 0x30 / 255, green: 0xD1 / 255, blue: 0x58 / 255, alpha: 1)
+        var timer = Accent.orange
+        var timerDone = Accent.green
         /// Running low (disk space, a device's battery) and nearly out.
-        var low = NSColor(srgbRed: 1, green: 0x9F / 255, blue: 0x0A / 255, alpha: 1)
-        var critical = NSColor(srgbRed: 1, green: 0x45 / 255, blue: 0x3A / 255, alpha: 1)
+        var low = Accent.orange
+        var critical = Accent.red
     }
 
     var readouts = Readouts()
@@ -151,7 +169,7 @@ struct Theme {
         return name == .mtmr ? mtmr : stripe
     }
 
-    /// The theme of the item being built (TouchBarController.createItem sets
+    /// The theme of the item being built (BarItemFactory.createItem sets
     /// it around each item), else Stripe's. Items keep the one they were built
     /// with (CustomButtonTouchBarItem.theme).
     static var current: Theme {
@@ -179,21 +197,30 @@ enum StripeKeys {
         "close": "chevron.left",
     ]
 
+    static let caffeinateColor = Accent.rgb(0xA0612B)
     /// Toggles sit on a key in Stripe's design, lit in their own color while on.
     static let toggleColors: [String: NSColor] = [
-        "dnd": NSColor(srgbRed: 0x5E / 255, green: 0x5C / 255, blue: 0xE6 / 255, alpha: 1),
-        "nightShift": NSColor(srgbRed: 0xC4 / 255, green: 0x72 / 255, blue: 0x1A / 255, alpha: 1),
-        "darkMode": NSColor(srgbRed: 0x0A / 255, green: 0x84 / 255, blue: 1, alpha: 1),
-        "mute": NSColor(srgbRed: 0xC0 / 255, green: 0x39 / 255, blue: 0x2B / 255, alpha: 1),
-        "caffeinate": NSColor(srgbRed: 0xA0 / 255, green: 0x61 / 255, blue: 0x2B / 255, alpha: 1),
+        "dnd": Accent.indigo,
+        "nightShift": Accent.rgb(0xC4721A),
+        "darkMode": Accent.blue,
+        "mute": Accent.rgb(0xC0392B),
+        "caffeinate": caffeinateColor,
         // Lit while it runs.
-        "shortcut": NSColor(srgbRed: 0x7D / 255, green: 0x3C / 255, blue: 0xC8 / 255, alpha: 1),
+        "shortcut": Accent.rgb(0x7D3CC8),
     ]
     /// Toggles MTMR drew without a key, which Stripe puts on one.
     static let keyedToggles: Set<String> = ["dnd", "nightShift", "darkMode"]
     /// Items MTMR put on a key, which Stripe sits straight on the bar: readouts,
     /// and a folder's close chevron.
     static let bareReadouts: Set<String> = ["network", "weather", "yandexWeather", "currency", "close"]
+
+    /// Names a key with an icon and no title of its own (volume up, next) after its type, for VoiceOver, in either theme.
+    static func nameKey(_ button: CustomButtonTouchBarItem, definition: BarItemDefinition) {
+        let type = definition.typeName
+        if button.title.isEmpty, button.keyName == nil, Swift.type(of: button).spokenName == nil, !pillTypes.contains(type) {
+            button.keyName = ItemCatalog.info(for: type).name
+        }
+    }
 
     static func apply(to button: CustomButtonTouchBarItem, definition: BarItemDefinition) {
         let type = definition.typeName

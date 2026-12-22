@@ -5,27 +5,25 @@
 //  Created by Anton Palgunov on 28/08/2018.
 //  Copyright © 2018 Anton Palgunov. All rights reserved.
 //
+//  Night Shift, on or off.
+//
+//    { "type": "nightShift" }
+//
 
-import Foundation
+import AppKit
 
 class NightShiftBarItem: CustomButtonTouchBarItem, TearDownable {
+    override class var spokenName: String? { "Night Shift" }
+
     private let nsclient = CBBlueLightClient()
     private var timer: RepeatingTimer?
     /// The state last shown, so a check that finds nothing new redraws nothing.
     private var shownState: Bool?
 
-    private var blueLightStatus: Status {
-        var status: Status = Status()
-        nsclient.getBlueLightStatus(&status)
-        return status
-    }
-
     private var isNightShiftEnabled: Bool {
-        return blueLightStatus.enabled.boolValue
-    }
-
-    private func setNightShift(state: Bool) {
-        nsclient.setEnabled(state)
+        var status = Status()
+        nsclient.getBlueLightStatus(&status)
+        return status.enabled.boolValue
     }
 
     init(identifier: NSTouchBarItem.Identifier) {
@@ -33,7 +31,7 @@ class NightShiftBarItem: CustomButtonTouchBarItem, TearDownable {
         isBordered = false
         if !theme.stripeWidgets { setWidth(value: 28) } // MTMR's narrow key; Stripe sizes it like other keys
         
-        actions.append(ItemAction(trigger: .singleTap) { [weak self] in self?.nightShiftAction() })
+        actions.append(ItemAction(trigger: .singleTap) { [weak self] in self?.toggle() })
 
         timer = RepeatingTimer(interval: 1, tolerance: 0.25) { [weak self] in self?.refresh() }
 
@@ -44,12 +42,12 @@ class NightShiftBarItem: CustomButtonTouchBarItem, TearDownable {
         fatalError("init(coder:) has not been implemented")
     }
 
-    func nightShiftAction() {
-        setNightShift(state: !isNightShiftEnabled)
+    private func toggle() {
+        nsclient.setEnabled(!isNightShiftEnabled)
         refresh()
     }
 
-    @objc func refresh() {
+    private func refresh() {
         // One status query per check (it made three), and no new icon, which
         // redraws the key, unless the state changed.
         let on = isNightShiftEnabled

@@ -46,9 +46,11 @@ struct PerformancePanelSection: View {
             }
         }
         .onAppear { preview.show(item) }
-        .onDisappear { preview.stop() }
+        .onDisappear { preview.stop(item) }
+        // Closing Settings keeps its window, and the views never "disappear".
+        .background(WindowVisibility { visible in visible ? preview.show(item) : preview.stop(item) })
         .onReceive(item.objectWillChange) { _ in
-            DispatchQueue.main.async { preview.show(item) }
+            DispatchQueue.main.async { if preview.isRunning { preview.show(item) } }
         }
     }
 
@@ -91,27 +93,31 @@ final class PerformancePanelPreviewModel: ObservableObject {
     private var content: PerformancePanelContent?
     private var options: PerformancePanelOptions?
     private let host = NSView()
-    private var timer: Timer?
+    private var timer: RepeatingTimer?
+    /// The item last shown, so a section going away can't stop its successor's picture.
+    private weak var item: EditorItem?
+
+    var isRunning: Bool { timer != nil }
 
     func show(_ item: EditorItem) {
         guard let options = PerformancePanelPreviewModel.options(of: item) else { return }
+        self.item = item
         if options != self.options {
             self.options = options
             rebuild(options)
         }
         render()
         if timer == nil {
-            timer = Timer.scheduledTimer(withTimeInterval: PerformanceStats.interval, repeats: true) { [weak self] _ in
-                self?.render()
-            }
+            timer = RepeatingTimer(interval: PerformanceStats.interval) { [weak self] in self?.render() }
         }
     }
 
-    func stop() {
+    /// Stops refreshing for `item`, dropping the page (and with it its PerformanceStats.Use, so
+    /// sampling stops); show() builds it again.
+    func stop(_ item: EditorItem) {
+        guard self.item == nil || self.item === item else { return }
         timer?.invalidate()
         timer = nil
-        // Drop the page so its PerformanceStats.Use ends and sampling stops
-        // once Settings no longer shows it; show() rebuilds it.
         host.subviews.forEach { $0.removeFromSuperview() }
         content = nil
         options = nil

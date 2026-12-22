@@ -5,25 +5,27 @@
 //  Created by Daniel Apatin on 18.04.2018.
 //  Copyright © 2018 Anton Palgunov. All rights reserved.
 //
+//  An exchange rate, from Coinbase every "refreshInterval" seconds. Stays
+//  hidden without a reading.
+//
+//    { "type": "currency", "from": "BTC", "to": "USD", "full": false, "refreshInterval": 600 }
+//
+//  "full": both currencies' symbols and all the decimals, in MTMR's look.
+//
 
 import Cocoa
-import CoreLocation
 
 class CurrencyBarItem: CustomButtonTouchBarItem, TearDownable {
     private let activity: NSBackgroundActivityScheduler
-    private var prefix: String
-    private var postfix: String
-    private var from: String
-    private var to: String
-    private var decimal: Int
-    private var decimalValue: Float32!
-    private var decimalString: String!
-    private var oldValue: Float32!
+    private let from: String
+    private let to: String
+    private let full: Bool
+    private var request: URLSessionDataTask?
+    private var oldValue: Float32?
     /// The first reading since Stripe started, for the change Stripe's design shows.
     private var firstValue: Float32?
-    private var full: Bool = false
 
-    private let currencies = [
+    private static let symbols = [
         "USD": "$",
         "EUR": "€",
         "RUB": "₽",
@@ -48,7 +50,7 @@ class CurrencyBarItem: CustomButtonTouchBarItem, TearDownable {
         "PLN": "zł",
         "UAH": "₴",
     ]
-    private let decimals = [
+    private static let decimals = [
         "USD": 4,
         "EUR": 4,
         "RUB": 2,
@@ -79,27 +81,8 @@ class CurrencyBarItem: CustomButtonTouchBarItem, TearDownable {
         self.to = to
         self.full = full
 
-        if let prefix = currencies[from] {
-            self.prefix = prefix
-        } else {
-            prefix = from
-        }
-
-        if let postfix = currencies[to] {
-            self.postfix = postfix
-        } else {
-            postfix = to
-        }
-
-        
-        if let decimal = decimals[to] {
-            self.decimal = decimal
-        } else {
-            decimal = 2
-        }
-        
-        
         super.init(identifier: identifier, title: "")
+        keyName = "\(from) in \(to)"
         hideUntilFirstTitle()
 
         activity.repeats = true
@@ -107,7 +90,7 @@ class CurrencyBarItem: CustomButtonTouchBarItem, TearDownable {
         // Weakly: the scheduler holds this block, so a strong capture kept the item
         // (and its updates) alive after the bar replaced it.
         activity.schedule { [weak self] (completion: NSBackgroundActivityScheduler.CompletionHandler) in
-            self?.updateCurrency()
+            DispatchQueue.main.async { self?.updateCurrency() }
             completion(NSBackgroundActivityScheduler.Result.finished)
         }
         updateCurrency()
@@ -117,67 +100,51 @@ class CurrencyBarItem: CustomButtonTouchBarItem, TearDownable {
         fatalError("init(coder:) has not been implemented")
     }
 
-    @objc func updateCurrency() {
-        let urlRequest = URLRequest(url: URL(string: "https://api.coinbase.com/v2/exchange-rates?currency=\(from)")!)
-
-        let task = URLSession.shared.dataTask(with: urlRequest) { data, _, error in
-            // A reply that isn't the expected JSON object is skipped, not a crash.
-            if error == nil, let data = data {
-                do {
-                    guard let json = try JSONSerialization.jsonObject(with: data, options: .mutableContainers) as? [String: AnyObject] else { return }
-                    var value: Float32!
-
-                    if let data_array = json["data"] as? [String: AnyObject] {
-                        if let rates = data_array["rates"] as? [String: AnyObject] {
-                            if let item = rates["\(self.to)"] as? String {
-                                value = Float32(item)
-                            }
-                        }
-                    }
-                    if value != nil {
-                        DispatchQueue.main.async {
-                            self.setCurrency(value: value!)
-                        }
-                    }
-                } catch let jsonError {
-                    print(jsonError.localizedDescription)
-                }
-            }
-        }
-
-        task.resume()
+    static func url(from: String) -> URL? {
+        var components = URLComponents(string: "https://api.coinbase.com/v2/exchange-rates")
+        components?.queryItems = [URLQueryItem(name: "currency", value: from)]
+        return components?.url
     }
 
-    func setCurrency(value: Float32) {
+    /// The rate `to` in Coinbase's reply; nil when the reply isn't one, or doesn't have it.
+    static func parse(_ data: Data, to: String) -> Float32? {
+        let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        let rates = (json?["data"] as? [String: Any])?["rates"] as? [String: Any]
+        return (rates?[to] as? String).flatMap { Float32($0) }
+    }
+
+    /// MTMR's text: "$1.23", or with `full` "€$‣1.2345" (as many decimals as suit the currency).
+    static func text(_ value: Float32, from: String, to: String, full: Bool) -> String {
+        let prefix = symbols[from] ?? from
+        guard full else { return String(format: "%@%.2f", prefix, value) }
+        let scale = pow(10, Float(decimals[to] ?? 2))
+        return "\(prefix)\(symbols[to] ?? to)‣\((value * scale).rounded() / scale)"
+    }
+
+    private func updateCurrency() {
+        guard let url = CurrencyBarItem.url(from: from) else { return }
+        let to = self.to
+        request?.cancel()
+        request = URLSession.shared.dataTask(with: url) { [weak self] data, _, _ in
+            guard let value = data.flatMap({ CurrencyBarItem.parse($0, to: to) }) else { return }
+            DispatchQueue.main.async { self?.show(value) }
+        }
+        request?.resume()
+    }
+
+    private func show(_ value: Float32) {
         if theme.stripeWidgets {
             showStripe(value)
             return
         }
-        var color = NSColor.white
-
-        if let oldValue = self.oldValue {
-            if oldValue < value {
-                color = NSColor.green
-            } else if oldValue > value {
-                color = NSColor.red
-            }
-        }
-
+        let color: NSColor = oldValue.map { $0 < value ? .green : $0 > value ? .red : .white } ?? .white
         oldValue = value
-        decimalValue  = (value * pow(10,Float(decimal))).rounded() / pow(10,Float(decimal))
-        decimalString = String(decimalValue)
-
-        var title = ""
-        if full {
-            title = String(format: "%@%@‣%@", prefix, postfix, decimalString)
-        } else {
-            title = String(format: "%@%.2f", prefix, value)
-        }
+        let title = CurrencyBarItem.text(value, from: from, to: to, full: full)
 
         // The title is empty until the first reading arrives.
         let regularFont = (attributedTitle.length > 0 ? attributedTitle.attribute(.font, at: 0, effectiveRange: nil) as? NSFont : nil)
             ?? NSFont.systemFont(ofSize: 15)
-        let newTitle = NSMutableAttributedString(string: title as String, attributes: [.foregroundColor: color, .font: regularFont, .baselineOffset: 1])
+        let newTitle = NSMutableAttributedString(string: title, attributes: [.foregroundColor: color, .font: regularFont, .baselineOffset: 1])
         newTitle.setAlignment(.center, range: NSRange(location: 0, length: title.count))
         attributedTitle = newTitle
     }
@@ -199,8 +166,8 @@ class CurrencyBarItem: CustomButtonTouchBarItem, TearDownable {
         let change = first == 0 ? 0 : Double((value - first) / first * 100)
         if abs(change) >= 0.05 {
             let up = change > 0
-            let color = up ? NSColor(srgbRed: 0x30 / 255, green: 0xD1 / 255, blue: 0x58 / 255, alpha: 1)
-                : NSColor(srgbRed: 1, green: 0x45 / 255, blue: 0x3A / 255, alpha: 1)
+            let color = up ? Accent.green
+                : Accent.red
             text.append(StripeReadout.gap(5))
             text.append(NSAttributedString(string: String(format: "%@ %.1f%%", up ? "▲" : "▼", abs(change)), attributes: [
                 .font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium), .foregroundColor: color,
@@ -211,6 +178,7 @@ class CurrencyBarItem: CustomButtonTouchBarItem, TearDownable {
     
     func tearDown() {
         activity.invalidate()
+        request?.cancel()
     }
 
     deinit {

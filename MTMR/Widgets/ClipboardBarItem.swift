@@ -14,12 +14,16 @@
 //
 //  Only text is kept, and only in memory: nothing is written to disk, and
 //  copies that apps mark as passwords or temporary (the nspasteboard.org
-//  types password managers use) are skipped.
+//  types password managers use) are skipped. The history belongs to the app, not
+//  the key: it goes on while the key is off the bar (another app's preset, a
+//  closed folder), so the key has nothing to stop when it goes away.
 //
 
 import AppKit
 
 final class ClipboardBarItem: CustomButtonTouchBarItem {
+    override class var spokenName: String? { "Clipboard history" }
+
     private let count: Int
     private let paste: Bool
     private let closeSide: Align
@@ -104,9 +108,7 @@ final class ClipboardBarItem: CustomButtonTouchBarItem {
 
     private static func symbolView(_ name: String, color: NSColor = StripeReadout.dim) -> NSView {
         let view = NSImageView()
-        view.image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
-            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 12, weight: .medium)
-                .applying(NSImage.SymbolConfiguration(paletteColors: [color])))
+        view.image = NSImage.symbol(name, size: 12, weight: .medium, color: color)
         view.translatesAutoresizingMaskIntoConstraints = false
         view.widthAnchor.constraint(equalToConstant: 22).isActive = true
         view.heightAnchor.constraint(equalToConstant: 22).isActive = true
@@ -245,12 +247,10 @@ final class ClipboardHistory {
         /// "#0A84FF" or "#FA0" as a color.
         private static func hexColor(_ text: String) -> NSColor? {
             guard text.hasPrefix("#") else { return nil }
-            var hex = String(text.dropFirst())
+            let hex = String(text.dropFirst())
             guard [3, 6].contains(hex.count), hex.allSatisfy(\.isHexDigit), let value = UInt32(hex.count == 3
                 ? hex.map { "\($0)\($0)" }.joined() : hex, radix: 16) else { return nil }
-            hex = ""
-            return NSColor(srgbRed: CGFloat(value >> 16 & 0xFF) / 255, green: CGFloat(value >> 8 & 0xFF) / 255,
-                           blue: CGFloat(value & 0xFF) / 255, alpha: 1)
+            return Accent.rgb(Int(value))
         }
     }
 

@@ -33,6 +33,8 @@ final class CaffeinateBarItem: CustomButtonTouchBarItem, TearDownable {
     /// The key's look (Design canvas, "Caffeinate designs": A, B and C).
     enum Design: String { case today, timeLeft, choose }
 
+    override class var spokenName: String? { "Keep awake" }
+
     private let display: Bool
     private let minutes: Double?
     private let design: Design
@@ -143,7 +145,7 @@ final class CaffeinateBarItem: CustomButtonTouchBarItem, TearDownable {
         return minutes < 60 ? "\(minutes)m" : String(format: "%d:%02d", minutes / 60, minutes % 60)
     }
 
-    private var brown: NSColor { style.activeBackground ?? StripeKeys.toggleColors["caffeinate"]! }
+    private var brown: NSColor { style.activeBackground ?? StripeKeys.caffeinateColor }
 
     private func refresh() {
         let caffeinate = Caffeinate.shared
@@ -229,7 +231,7 @@ final class Caffeinate {
     static let didChange = Notification.Name("com.ilfforever.stripe.caffeinate")
 
     private var assertion: IOPMAssertionID = 0
-    private var offTimer: Timer?
+    private var offTimer: DeadlineTimer?
     /// Watches for a switch to battery while on "While charging".
     private var powerSource: CFRunLoopSource?
 
@@ -299,10 +301,7 @@ final class Caffeinate {
 
     private func scheduleOff() {
         offTimer?.invalidate()
-        guard let end = end else { return }
-        let timer = Timer(fire: end, interval: 0, repeats: false) { [weak self] _ in self?.turnOff() }
-        RunLoop.main.add(timer, forMode: .common)
-        offTimer = timer
+        offTimer = end.map { DeadlineTimer(at: $0) { [weak self] in self?.turnOff() } }
     }
 
     private func release() {

@@ -50,7 +50,7 @@ class CardsBarItem: NSCustomTouchBarItem, TearDownable {
         set { UserDefaults.standard.set(newValue, forKey: "cards.remembered") }
     }
     private let memoryKey: String
-    private var rotation: Timer?
+    private var rotation: RepeatingTimer?
 
     init(identifier: NSTouchBarItem.Identifier, cards definitions: [CardDefinition], options: CardsOptions,
          definition: BarItemDefinition, bar: TouchBarController) {
@@ -103,7 +103,8 @@ class CardsBarItem: NSCustomTouchBarItem, TearDownable {
             CardsBarItem.remembered[self.memoryKey] = card
         }
         if let seconds = options.rotate, seconds > 0 {
-            rotation = Timer.scheduledTimer(withTimeInterval: seconds, repeats: true) { [weak self] _ in
+            // Waking shows the card that was there, not a turn to the next.
+            rotation = RepeatingTimer(interval: seconds, firesOnWake: false) { [weak self] in
                 self?.cardsView.rotate(pausedFor: seconds)
             }
         }

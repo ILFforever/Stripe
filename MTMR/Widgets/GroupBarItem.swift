@@ -11,6 +11,9 @@
 //  the main bar back. Its items are built when it opens and stopped when it
 //  closes, so their scripts don't run while it's closed.
 //
+//    { "type": "group", "title": "Media", "items": [{ "type": "previous" }, { "type": "next" }] }
+//
+
 import Cocoa
 
 class GroupBarItem: CustomButtonTouchBarItem, NSTouchBarDelegate, TearDownable {
@@ -19,16 +22,16 @@ class GroupBarItem: CustomButtonTouchBarItem, NSTouchBarDelegate, TearDownable {
     /// scripts and timers don't keep running while the folder is closed.
     static weak var shown: GroupBarItem?
 
-    var jsonItems: [BarItemDefinition]
+    private let jsonItems: [BarItemDefinition]
 
-    var itemDefinitions: [NSTouchBarItem.Identifier: BarItemDefinition] = [:]
+    private var itemDefinitions: [NSTouchBarItem.Identifier: BarItemDefinition] = [:]
     var items: [NSTouchBarItem.Identifier: NSTouchBarItem] = [:]
-    var leftIdentifiers: [NSTouchBarItem.Identifier] = []
-    var centerIdentifiers: [NSTouchBarItem.Identifier] = []
-    var centerItems: [NSTouchBarItem] = []
-    var rightIdentifiers: [NSTouchBarItem.Identifier] = []
-    var scrollArea: NSCustomTouchBarItem?
-    var centerScrollArea = NSTouchBarItem.Identifier("com.toxblh.mtmr.scrollArea.".appending(UUID().uuidString))
+    private var leftIdentifiers: [NSTouchBarItem.Identifier] = []
+    private var centerIdentifiers: [NSTouchBarItem.Identifier] = []
+    private var centerItems: [NSTouchBarItem] = []
+    private var rightIdentifiers: [NSTouchBarItem.Identifier] = []
+    private var scrollArea: NSCustomTouchBarItem?
+    private var centerScrollArea = NSTouchBarItem.Identifier("com.toxblh.mtmr.scrollArea.".appending(UUID().uuidString))
 
     init(identifier: NSTouchBarItem.Identifier, items: [BarItemDefinition]) {
         jsonItems = items
@@ -49,18 +52,8 @@ class GroupBarItem: CustomButtonTouchBarItem, NSTouchBarDelegate, TearDownable {
 
     /// Shows the folder's items in place of the main bar.
     func open() {
-        tearDown()
-        itemDefinitions = [:]
-        items = [:]
-        leftIdentifiers = []
-        centerIdentifiers = []
-        centerItems = []
-        rightIdentifiers = []
         GroupBarItem.shown = self
-
-        loadItemDefinitions(jsonItems: jsonItems)
-        createItems()
-
+        buildItems()
         centerItems = centerIdentifiers.compactMap { items[$0] }
         centerScrollArea = NSTouchBarItem.Identifier("com.toxblh.mtmr.scrollArea.".appending(UUID().uuidString))
         scrollArea = ScrollViewItem(identifier: centerScrollArea, items: centerItems)
@@ -75,13 +68,7 @@ class GroupBarItem: CustomButtonTouchBarItem, NSTouchBarDelegate, TearDownable {
     /// it: its items built as open() does, laid out like the main bar. The caller
     /// tears this item down afterwards, which stops them.
     func makePreviewView() -> NSView {
-        tearDown()
-        itemDefinitions = [:]
-        leftIdentifiers = []
-        centerIdentifiers = []
-        rightIdentifiers = []
-        loadItemDefinitions(jsonItems: jsonItems)
-        createItems()
+        buildItems()
         let center = ScrollViewItem(identifier: centerScrollArea, items: centerIdentifiers.compactMap { items[$0] })
         let views = leftIdentifiers.compactMap { items[$0]?.view } + [center.view]
             + rightIdentifiers.compactMap { items[$0]?.view }
@@ -104,29 +91,25 @@ class GroupBarItem: CustomButtonTouchBarItem, NSTouchBarDelegate, TearDownable {
         return item
     }
 
-    func loadItemDefinitions(jsonItems: [BarItemDefinition]) {
-        let dateFormatter = DateFormatter()
-        dateFormatter.dateFormat = "HH-mm-ss"
-        let time = dateFormatter.string(from: Date())
+    /// Makes the folder's items afresh, those whose "when" holds, sorted by the side they sit on.
+    private func buildItems() {
+        tearDown()
+        itemDefinitions = [:]
+        leftIdentifiers = []
+        centerIdentifiers = []
+        rightIdentifiers = []
         for item in jsonItems {
-            let identifierString = item.type.identifierBase.appending(time + "--" + UUID().uuidString)
-            let identifier = NSTouchBarItem.Identifier(identifierString)
+            let identifier = NSTouchBarItem.Identifier(item.type.identifierBase + UUID().uuidString)
             itemDefinitions[identifier] = item
-            if item.align == .left {
-                leftIdentifiers.append(identifier)
-            }
-            if item.align == .right {
-                rightIdentifiers.append(identifier)
-            }
-            if item.align == .center {
-                centerIdentifiers.append(identifier)
+            switch item.align {
+            case .left: leftIdentifiers.append(identifier)
+            case .center: centerIdentifiers.append(identifier)
+            case .right: rightIdentifiers.append(identifier)
             }
         }
-    }
-
-    func createItems() {
-        for (identifier, definition) in itemDefinitions where TouchBarController.shared.isVisible(definition) {
-            items[identifier] = TouchBarController.shared.createItem(forIdentifier: identifier, definition: definition)
+        let bar = TouchBarController.shared
+        for (identifier, definition) in itemDefinitions where bar.isVisible(definition) {
+            items[identifier] = bar.createItem(forIdentifier: identifier, definition: definition)
         }
     }
 }

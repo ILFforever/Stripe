@@ -1,6 +1,18 @@
+//
+//  TimeTouchBarItem.swift
+//  MTMR
+//
+//  A clock. Stripe's design adds the day and date, small beside the time, when
+//  the format doesn't show them.
+//
+//    { "type": "timeButton", "formatTemplate": "HH:mm", "locale": "en_GB", "timeZone": "UTC" }
+//
+
 import Cocoa
 
 class TimeTouchBarItem: CustomButtonTouchBarItem, TearDownable {
+    override class var spokenName: String? { "Clock" }
+
     private let dateFormatter = DateFormatter()
     private var timer: RepeatingTimer?
 
@@ -33,18 +45,16 @@ class TimeTouchBarItem: CustomButtonTouchBarItem, TearDownable {
         let format = dateFormatter.dateFormat ?? ""
         return theme.stripeWidgets && !format.contains { "dEMyL".contains($0) }
     }()
-    private let dayFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.setLocalizedDateFormatFromTemplate("EEE")
-        return formatter
-    }()
-    private let dateOnlyFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.setLocalizedDateFormatFromTemplate("d MMM")
-        return formatter
-    }()
+    private let dayFormatter = TimeTouchBarItem.formatter("EEE")
+    private let dateOnlyFormatter = TimeTouchBarItem.formatter("d MMM")
 
-    @objc func updateTime() {
+    private static func formatter(_ template: String) -> DateFormatter {
+        let formatter = DateFormatter()
+        formatter.setLocalizedDateFormatFromTemplate(template)
+        return formatter
+    }
+
+    private func updateTime() {
         let now = Date()
         guard showsDate else {
             title = dateFormatter.string(from: now)

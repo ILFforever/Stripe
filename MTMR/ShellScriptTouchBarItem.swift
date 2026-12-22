@@ -12,6 +12,8 @@ class ShellScriptTouchBarItem: CustomButtonTouchBarItem, TearDownable {
     /// Set when the bar replaces this item (or its folder closes); stops the refresh loop.
     private var stopped = false
     private let source: String
+    /// Runs this script's refreshes one at a time, without waiting for other items' scripts.
+    private let queue: DispatchQueue
     private var forceHideConstraint: NSLayoutConstraint!
     
     struct ScriptResult: Decodable {
@@ -22,12 +24,13 @@ class ShellScriptTouchBarItem: CustomButtonTouchBarItem, TearDownable {
     init?(identifier: NSTouchBarItem.Identifier, source: SourceProtocol, interval: TimeInterval) {
         self.interval = interval
         self.source = source.string ?? "echo No \"source\""
+        queue = ScriptQueues.queue(for: self.source)
         super.init(identifier: identifier, title: "")
         hideUntilFirstTitle()
         
         forceHideConstraint = view.widthAnchor.constraint(equalToConstant: 0)
         
-        DispatchQueue.shellScriptQueue.async {
+        queue.async {
             self.refreshAndSchedule()
         }
     }
@@ -79,7 +82,7 @@ class ShellScriptTouchBarItem: CustomButtonTouchBarItem, TearDownable {
         }
         
         // Schedule next update
-        DispatchQueue.shellScriptQueue.asyncAfter(deadline: .now() + interval) { [weak self] in
+        queue.asyncAfter(deadline: .now() + interval) { [weak self] in
             guard let self = self, !self.stopped else { return }
             self.refreshAndSchedule()
         }
@@ -117,6 +120,25 @@ class ShellScriptTouchBarItem: CustomButtonTouchBarItem, TearDownable {
     }
 }
 
+/// A serial queue per script, so a slow one only delays itself. Queues go by the
+/// script's text rather than by item: when the bar is rebuilt while a script runs,
+/// the new item's first run waits for the old one instead of overlapping it.
+enum ScriptQueues {
+    private static let lock = NSLock()
+    /// Weakly held: a queue goes away with the last item using it.
+    private static let queues = NSMapTable<NSString, DispatchQueue>.strongToWeakObjects()
+
+    static func queue(for source: String) -> DispatchQueue {
+        lock.lock()
+        defer { lock.unlock() }
+        if let queue = queues.object(forKey: source as NSString) { return queue }
+        let queue = DispatchQueue(label: "mtmr.shellscript.item")
+        queues.setObject(queue, forKey: source as NSString)
+        return queue
+    }
+}
+
 extension DispatchQueue {
+    /// Scripts run by gestures (SwipeItem).
     static let shellScriptQueue = DispatchQueue(label: "mtmr.shellscript")
 }

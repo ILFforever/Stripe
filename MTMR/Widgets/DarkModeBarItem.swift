@@ -1,8 +1,19 @@
-import Foundation
+//
+//  DarkModeBarItem.swift
+//  MTMR
+//
+//  Dark Mode, on or off. Switching it goes through System Events, which macOS
+//  asks to allow the first time.
+//
+//    { "type": "darkMode" }
+//
 
-class DarkModeBarItem: CustomButtonTouchBarItem, Widget, TearDownable {
-    static var name: String = "darkmode"
-    static var identifier: String = "com.toxblh.mtmr.darkmode"
+import AppKit
+
+class DarkModeBarItem: CustomButtonTouchBarItem, TearDownable {
+    static let identifier = "com.toxblh.mtmr.darkmode"
+
+    override class var spokenName: String? { "Dark Mode" }
 
     private var timer: RepeatingTimer?
     /// The state last shown, so a check that finds nothing new redraws nothing.
@@ -22,7 +33,7 @@ class DarkModeBarItem: CustomButtonTouchBarItem, Widget, TearDownable {
         isBordered = false
         if !theme.stripeWidgets { setWidth(value: 24) } // MTMR's narrow key; Stripe sizes it like other keys
 
-        actions.append(ItemAction(trigger: .singleTap) { [weak self] in self?.DarkModeToggle() })
+        actions.append(ItemAction(trigger: .singleTap) { [weak self] in self?.toggle() })
 
         // macOS announces appearance changes; the slow check is only a fallback.
         themeObserver = DistributedNotificationCenter.default().addObserver(
@@ -38,7 +49,7 @@ class DarkModeBarItem: CustomButtonTouchBarItem, Widget, TearDownable {
         fatalError("init(coder:) has not been implemented")
     }
 
-    func DarkModeToggle() {
+    private func toggle() {
         // Through System Events, which can take a second: off the main thread, so
         // the bar doesn't freeze meanwhile.
         let enable = !DarkMode.isEnabled
@@ -48,7 +59,7 @@ class DarkModeBarItem: CustomButtonTouchBarItem, Widget, TearDownable {
         }
     }
 
-    @objc func refresh() {
+    private func refresh() {
         // No new icon, which redraws the key, unless the state changed.
         let on = DarkMode.isEnabled
         guard on != shownState else { return }

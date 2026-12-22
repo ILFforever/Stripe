@@ -27,11 +27,9 @@ extension NowPlaying {
     /// The gray tile with a note that stands in for artwork when nothing plays.
     static func emptyArtwork(size: NSSize) -> NSImage {
         let image = NSImage(size: size, flipped: false) { rect in
-            NSColor(srgbRed: 0x2C / 255, green: 0x2C / 255, blue: 0x2E / 255, alpha: 1).setFill()
+            Accent.emptyArtwork.setFill()
             NSBezierPath(roundedRect: rect, xRadius: 5, yRadius: 5).fill()
-            let config = NSImage.SymbolConfiguration(pointSize: size.height * 0.45, weight: .medium)
-                .applying(NSImage.SymbolConfiguration(paletteColors: [NSColor(white: 1, alpha: 0.45)]))
-            if let note = NSImage(systemSymbolName: "music.note", accessibilityDescription: nil)?.withSymbolConfiguration(config) {
+            if let note = NSImage.symbol("music.note", size: size.height * 0.45, weight: .medium, color: NSColor(white: 1, alpha: 0.45)) {
                 let s = note.size
                 note.draw(in: NSRect(x: rect.midX - s.width / 2, y: rect.midY - s.height / 2, width: s.width, height: s.height))
             }
@@ -60,32 +58,20 @@ extension NowPlaying {
     var hasTrack: Bool { !title.isEmpty || !artist.isEmpty }
 }
 
-/// A media key inside the mini player or the panel: a symbol that lights a
-/// rounded highlight while pressed, and presses its key when the finger lifts
-/// inside it (sliding off cancels), with a haptic click.
-final class MediaKeyView: NSView {
+/// A media key inside the mini player or the panel: its icon dims while pressed, as
+/// a key without a background of its own (the Play / Pause widget) does.
+final class MediaKeyView: PanelPressView {
     var symbol: String { didSet { needsDisplay = true } }
     var dimmed = false { didSet { needsDisplay = true } }
     /// Called after the tap's own action.
     var onPress: (() -> Void)?
     private let onTap: () -> Void
-    /// Pressed, the icon dims, as a key without a background of its own (the
-    /// Play / Pause widget) does; there's no box behind it.
-    private var pressed = false {
-        didSet { if pressed != oldValue { needsDisplay = true } }
-    }
 
     init(symbol: String, action: @escaping () -> Void) {
         self.symbol = symbol
         onTap = action
         super.init(frame: .zero)
-        wantsLayer = true
         layer?.cornerRadius = Theme.current.chrome.keyRadius
-        let press = NSPressGestureRecognizer(target: self, action: #selector(handlePress(_:)))
-        press.minimumPressDuration = 0
-        press.allowableMovement = .greatestFiniteMagnitude
-        press.allowedTouchTypes = .direct
-        addGestureRecognizer(press)
     }
 
     required init?(coder _: NSCoder) {
@@ -95,31 +81,16 @@ final class MediaKeyView: NSView {
     override var intrinsicContentSize: NSSize { NSSize(width: 36, height: ItemStyle.barHeight) }
 
     override func draw(_: NSRect) {
-        let config = NSImage.SymbolConfiguration(pointSize: 14, weight: .regular)
-            .applying(NSImage.SymbolConfiguration(paletteColors: [NSColor(white: 1, alpha: dimmed ? 0.3 : pressed ? 0.45 : 1)]))
-        guard let glyph = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?.withSymbolConfiguration(config) else { return }
-        let size = glyph.size
-        glyph.draw(in: NSRect(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2,
-                              width: size.width, height: size.height))
+        drawCentered(NSImage.symbol(symbol, size: 14, color: NSColor(white: 1, alpha: dimmed ? 0.3 : pressed ? 0.45 : 1)))
     }
 
-    @objc private func handlePress(_ recognizer: NSPressGestureRecognizer) {
-        let inside = bounds.contains(recognizer.location(in: self))
-        switch recognizer.state {
-        case .began:
-            pressed = true
-            HapticFeedback.instance.tap(type: .click)
-        case .changed:
-            pressed = inside
-        case .ended:
-            pressed = false
-            if inside {
-                onTap()
-                onPress?()
-            }
-        default:
-            pressed = false
-        }
+    override func released(at _: NSPoint) {
+        onTap()
+        onPress?()
+    }
+
+    override func accessibilityLabel() -> String? {
+        ["play.fill": "Play", "pause.fill": "Pause", "backward.fill": "Previous", "forward.fill": "Next"][symbol]
     }
 }
 
@@ -221,14 +192,9 @@ final class TrackProgressView: NSView {
     override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: Theme.current.chrome.trackHeight) }
 
     override func draw(_: NSRect) {
-        let chrome = Theme.current.chrome, h = chrome.trackHeight
-        let track = NSRect(x: 0, y: (bounds.height - h) / 2, width: bounds.width, height: h)
-        chrome.track.setFill()
-        NSBezierPath(roundedRect: track, xRadius: h / 2, yRadius: h / 2).fill()
-        var filled = track
-        filled.size.width = track.width * CGFloat(min(max(fraction, 0), 1))
-        NSColor(white: 1, alpha: dimmed ? 0.5 : 1).setFill()
-        NSBezierPath(roundedRect: filled, xRadius: h / 2, yRadius: h / 2).fill()
+        let height = Theme.current.chrome.trackHeight
+        StripeReadout.drawBar(in: NSRect(x: 0, y: (bounds.height - height) / 2, width: bounds.width, height: height),
+                              fraction: CGFloat(fraction), color: NSColor(white: 1, alpha: dimmed ? 0.5 : 1))
     }
 }
 
@@ -383,7 +349,7 @@ final class NowPlayingControls: NSView {
 
 /// The Mini player design: its own item, since its keys are tapped separately.
 final class MiniPlayerBarItem: NSCustomTouchBarItem, TearDownable {
-    private var controls: NowPlayingControls!
+    private let controls: NowPlayingControls
     private var observer: NSObjectProtocol?
 
     /// The key look the preset asks for ("bordered": false is Background: None,
@@ -399,7 +365,6 @@ final class MiniPlayerBarItem: NSCustomTouchBarItem, TearDownable {
     /// Its track area plays and pauses, or opens the full panel with "tapOpens": "full"
     /// (its own keys already are the side controls).
     init(identifier: NSTouchBarItem.Identifier, tapOpens: MusicBarItem.TapOpens, closeSide: Align) {
-        super.init(identifier: identifier)
         controls = NowPlayingControls(kind: .key) {
             if tapOpens == .full {
                 NowPlayingPanel.shared.open(closeSide: closeSide)
@@ -407,6 +372,7 @@ final class MiniPlayerBarItem: NSCustomTouchBarItem, TearDownable {
                 MusicPlayer.playPause()
             }
         }
+        super.init(identifier: identifier)
         view = controls
         observer = NotificationCenter.default.addObserver(forName: NowPlaying.didChange, object: nil, queue: .main) {
             [weak self] _ in self?.controls.refresh()
@@ -427,83 +393,33 @@ final class MiniPlayerBarItem: NSCustomTouchBarItem, TearDownable {
 /// The controls a tap on Now Playing opens ("tapOpensControls"): the track,
 /// how far in it is, and previous, play/pause and next, over the main bar
 /// like the Battery Overview, with a back chevron at one end.
-final class NowPlayingPanel: NSObject, NSTouchBarDelegate {
+final class NowPlayingPanel: BarPanel {
     static let shared = NowPlayingPanel()
 
-    private let identifier = NSTouchBarItem.Identifier("com.ilfforever.stripe.nowPlayingPanel")
-    private var view: NSView?
     private var controls: NowPlayingControls?
-    private var timer: Timer?
     private var observer: NSObjectProtocol?
 
-    var isOpen: Bool { timer != nil }
+    private init() { super.init(name: "nowPlayingPanel") }
 
     func open(closeSide: Align) {
         guard !isOpen else { return }
+        closed() // it may be reopened while fading out
         let controls = NowPlayingControls(kind: .panel)
         self.controls = controls
-        let back = PanelBackButton(pointing: closeSide) { [weak self] in self?.close() }
-        let divider = PanelDivider()
-        let stack = NSStackView(views: closeSide == .left ? [back, divider, controls] : [controls, divider, back])
-        stack.orientation = .horizontal
-        stack.distribution = .fill
-        stack.spacing = 6
-        stack.edgeInsets = NSEdgeInsets(top: 0, left: 4, bottom: 0, right: 4)
-        stack.setHuggingPriority(.init(1), for: .horizontal)
-        let slab = PanelSlab(content: stack)
-        view = slab
-        slab.alphaValue = 0
-        TouchBarController.shared.showSubBar(identifiers: [identifier], delegate: self)
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.2
-            slab.animator().alphaValue = 1
+        observer = NotificationCenter.default.addObserver(forName: NowPlaying.didChange, object: nil, queue: .main) {
+            [weak self] _ in self?.update()
         }
         // The position moves every second while playing.
-        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.refresh() }
-        timer?.tolerance = 0.1
-        observer = NotificationCenter.default.addObserver(forName: NowPlaying.didChange, object: nil, queue: .main) {
-            [weak self] _ in self?.refresh()
-        }
+        present(PanelSlab(content: PanelRow([controls], back: closeSide) { [weak self] in self?.close() }),
+                refreshingEvery: 1, tolerance: 0.1)
     }
 
-    /// Fades the panel out, then brings back the main bar.
-    func close() {
-        guard isOpen, let view = view else { return }
-        stop()
-        NSAnimationContext.runAnimationGroup({ context in
-            context.duration = 0.15
-            view.animator().alphaValue = 0
-        }, completionHandler: { [weak self] in
-            // Unless it was reopened while fading out.
-            guard let self = self, !self.isOpen else { return }
-            self.view = nil
-            TouchBarController.shared.restoreMainBar()
-        })
-    }
+    override func refresh() { controls?.refresh() }
 
-    private func stop() {
-        timer?.invalidate()
-        timer = nil
+    override func closed() {
         observer.map(NotificationCenter.default.removeObserver)
         observer = nil
         controls = nil
-    }
-
-    private func refresh() {
-        // Something else (a preset reload) took the bar back.
-        if isOpen, TouchBarController.shared.subBarOwner !== self {
-            stop()
-            view = nil
-            return
-        }
-        controls?.refresh()
-    }
-
-    func touchBar(_: NSTouchBar, makeItemForIdentifier identifier: NSTouchBarItem.Identifier) -> NSTouchBarItem? {
-        guard identifier == self.identifier, let view = view else { return nil }
-        let item = NSCustomTouchBarItem(identifier: identifier)
-        item.view = view
-        return item
     }
 }
 
@@ -512,7 +428,7 @@ final class NowPlayingPanel: NSObject, NSTouchBarDelegate {
 /// it's tapped, and back in when it's tapped again or left alone for a few seconds.
 final class SideControlsView: NSView {
     private let keys: MediaKeysRow
-    private var width: NSLayoutConstraint!
+    private lazy var width = widthAnchor.constraint(equalToConstant: 0)
     private var collapseTimer: Timer?
     private(set) var isOpen = false
     static let openWidth: CGFloat = 122
@@ -530,7 +446,6 @@ final class SideControlsView: NSView {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
-        width = widthAnchor.constraint(equalToConstant: 0)
         NSLayoutConstraint.activate([
             width,
             heightAnchor.constraint(equalToConstant: ItemStyle.barHeight),

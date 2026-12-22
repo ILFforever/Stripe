@@ -27,6 +27,8 @@ final class TimerBarItem: CustomButtonTouchBarItem, TearDownable {
     /// The key's look (Design canvas, "Timer designs": A and D).
     enum Design: String { case today, quiet }
 
+    override class var spokenName: String? { "Timer" }
+
     private let presets: [Double]
     private let stopwatch: Bool
     private let design: Design
@@ -164,11 +166,11 @@ final class TimerBarItem: CustomButtonTouchBarItem, TearDownable {
         case let .counting(end, total):
             running = true
             let left = max(0, end.timeIntervalSinceNow)
-            image = TimerBarItem.ring(remaining: left / total, color: readouts.timer)
+            image = StripeReadout.countdownRing(remaining: left / total, color: readouts.timer)
             attributedTitle = StripeReadout.figure(TimerClock.clock(left))
         case let .paused(left, total):
             running = true
-            image = TimerBarItem.ring(remaining: left / total, color: StripeReadout.dim)
+            image = StripeReadout.countdownRing(remaining: left / total, color: StripeReadout.dim)
             attributedTitle = StripeReadout.figure(TimerClock.clock(left), color: StripeReadout.dim)
         case let .stopwatch(start):
             running = true
@@ -203,28 +205,6 @@ final class TimerBarItem: CustomButtonTouchBarItem, TearDownable {
         minimumTitleWidth = attributedTitle.length > 0 ? ceil(StripeReadout.figure("00:00").size().width) : 0
         setBuiltInActive(running)
     }
-
-    private static func ring(remaining: Double, color: NSColor) -> NSImage {
-        let size = NSSize(width: 18, height: 18)
-        let image = NSImage(size: size, flipped: false) { rect in
-            let inset = rect.insetBy(dx: 1.5, dy: 1.5)
-            let track = NSBezierPath(ovalIn: inset)
-            track.lineWidth = 2.4
-            NSColor(white: 1, alpha: 0.22).setStroke()
-            track.stroke()
-            guard remaining > 0 else { return true }
-            let arc = NSBezierPath()
-            arc.appendArc(withCenter: NSPoint(x: rect.midX, y: rect.midY), radius: inset.width / 2, startAngle: 90,
-                          endAngle: 90 - 360 * CGFloat(min(remaining, 1)), clockwise: true)
-            arc.lineWidth = 2.4
-            arc.lineCapStyle = .round
-            color.setStroke()
-            arc.stroke()
-            return true
-        }
-        image.isTemplate = false
-        return image
-    }
 }
 
 /// Stripe's one timer, shared by every timer key.
@@ -246,6 +226,10 @@ final class TimerClock {
     }
 
     private var ticker: RepeatingTimer?
+    /// Ends a countdown on time while the displays sleep and `ticker` is paused.
+    private var deadline: DeadlineTimer?
+    /// The chime when a countdown ends (tests replace it).
+    var chime: () -> Void = { NSSound(named: "Glass")?.play() }
 
     func start(seconds: TimeInterval) {
         state = .counting(end: Date().addingTimeInterval(seconds), total: max(seconds, 1))
@@ -285,11 +269,16 @@ final class TimerClock {
 
     /// While running, redraws once a second (in step with when it started or
     /// resumed, so the shown second changes on time) and ends a countdown. The
-    /// timer pauses while the displays sleep and catches up on waking; the
-    /// countdown itself goes by the clock, so it still ends on time.
+    /// ticker pauses while the displays sleep and catches up on waking; the
+    /// end has a timer of its own, so it chimes on time with the displays asleep.
     private func tick() {
         ticker?.invalidate()
         ticker = nil
+        deadline?.invalidate()
+        deadline = nil
+        if case let .counting(end, _) = state {
+            deadline = DeadlineTimer(at: end) { [weak self] in self?.fire() }
+        }
         switch state {
         case .counting, .stopwatch:
             // Also while a finger is on the bar.
@@ -303,8 +292,10 @@ final class TimerClock {
         if case let .counting(end, _) = state, end.timeIntervalSinceNow <= 0.05 {
             ticker?.invalidate()
             ticker = nil
+            deadline?.invalidate()
+            deadline = nil
             state = .done
-            NSSound(named: "Glass")?.play()
+            chime()
             return
         }
         NotificationCenter.default.post(name: TimerClock.didChange, object: nil)

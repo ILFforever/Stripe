@@ -45,6 +45,13 @@ final class BluetoothBarItem: CustomButtonTouchBarItem, TearDownable {
         case charging
     }
 
+    override class var spokenName: String? { "Bluetooth batteries" }
+    override var spokenReading: String? {
+        devices.map { device in
+            device.name + " " + device.levels.map { $0.part == "Main" ? "\($0.percent)%" : "\($0.part) \($0.percent)%" }.joined(separator: ", ")
+        }.joined(separator: ", ")
+    }
+
     private let showLowest: Bool
     private let design: Design
     private let closeSide: Align
@@ -112,7 +119,7 @@ final class BluetoothBarItem: CustomButtonTouchBarItem, TearDownable {
                 .compactMap { d in d.levels.first(where: { d.charging.contains($0.part) }).map { (d, $0) } }.first
             if device.lowest > 10, case let (owner, part)? = chargingOne {
                 if !ownSymbol { image = stripeSymbol(owner.symbol(for: part.part)) }
-                let text = NSMutableAttributedString(attributedString: StripeReadout.figure("\(part.percent)%", color: BluetoothBarItem.green))
+                let text = NSMutableAttributedString(attributedString: StripeReadout.figure("\(part.percent)%", color: Accent.green))
                 text.append(BluetoothBarItem.bolt(size: 12))
                 attributedTitle = text
                 return
@@ -130,11 +137,9 @@ final class BluetoothBarItem: CustomButtonTouchBarItem, TearDownable {
         attributedTitle = StripeReadout.figure("\(device.lowest)%", color: color(device.lowest))
     }
 
-    static let green = NSColor(srgbRed: 0x30 / 255, green: 0xD1 / 255, blue: 0x58 / 255, alpha: 1)
-
     /// The ring's fill (and the row's dot): green normally, orange at 20% and red at 10%.
     private func ringColor(_ level: Int) -> NSColor {
-        level <= 20 ? color(level) : BluetoothBarItem.green
+        level <= 20 ? color(level) : Accent.green
     }
 
     /// A level bar's fill: white normally, orange at 20% and red at 10%.
@@ -142,23 +147,18 @@ final class BluetoothBarItem: CustomButtonTouchBarItem, TearDownable {
 
     /// A green bolt, as text after a figure.
     static func bolt(size: CGFloat) -> NSAttributedString {
-        guard let glyph = NSImage(systemSymbolName: "bolt.fill", accessibilityDescription: "Charging")?
-            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: size, weight: .semibold)
-                .applying(NSImage.SymbolConfiguration(paletteColors: [green]))) else { return NSAttributedString() }
-        let attachment = NSTextAttachment()
-        attachment.image = glyph
-        attachment.bounds = NSRect(x: 0, y: -1, width: glyph.size.width, height: glyph.size.height)
+        guard let glyph = NSImage.symbol("bolt.fill", size: size, weight: .semibold, color: Accent.green, description: "Charging") else {
+            return NSAttributedString()
+        }
         let text = NSMutableAttributedString(string: " ")
-        text.append(NSAttributedString(attachment: attachment))
+        text.append(StripeReadout.inline(glyph, y: -1))
         return text
     }
 
     /// Each device's icon over a small dot in its level's color, side by side.
     static func deviceRow(_ items: [(symbol: String, color: NSColor)]) -> NSImage {
         let glyphs = items.map { item in
-            (NSImage(systemSymbolName: item.symbol, accessibilityDescription: nil)?
-                .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 12, weight: .regular)
-                    .applying(NSImage.SymbolConfiguration(paletteColors: [.white]))), item.color)
+            (NSImage.symbol(item.symbol, size: 12, color: .white), item.color)
         }
         let cell: CGFloat = 18, gap: CGFloat = 8, height: CGFloat = 22, dot: CGFloat = 3.5
         let width = max(cell, CGFloat(glyphs.count) * cell + CGFloat(max(glyphs.count - 1, 0)) * gap)
@@ -204,26 +204,12 @@ final class BluetoothBarItem: CustomButtonTouchBarItem, TearDownable {
 
     /// `symbol` in white inside a ring filled to `level` percent in `color`.
     static func ring(symbol: String, level: Int, color: NSColor, diameter: CGFloat, symbolSize: CGFloat) -> NSImage {
-        let glyph = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
-            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: symbolSize, weight: .medium)
-                .applying(NSImage.SymbolConfiguration(paletteColors: [.white])))
+        let glyph = NSImage.symbol(symbol, size: symbolSize, weight: .medium, color: .white)
         let image = NSImage(size: NSSize(width: diameter, height: diameter), flipped: false) { rect in
             let width: CGFloat = diameter * 0.11
             let inset = rect.insetBy(dx: width / 2 + 0.5, dy: width / 2 + 0.5)
-            let track = NSBezierPath(ovalIn: inset)
-            track.lineWidth = width
-            NSColor(white: 1, alpha: 0.18).setStroke()
-            track.stroke()
-            let fraction = CGFloat(min(max(level, 0), 100)) / 100
-            if fraction > 0 {
-                let arc = NSBezierPath()
-                arc.appendArc(withCenter: NSPoint(x: rect.midX, y: rect.midY), radius: inset.width / 2, startAngle: 90,
-                              endAngle: 90 - 360 * max(fraction, 0.02), clockwise: true)
-                arc.lineWidth = width
-                arc.lineCapStyle = .round
-                color.setStroke()
-                arc.stroke()
-            }
+            StripeReadout.drawRing(in: inset, lineWidth: width, fraction: CGFloat(level) / 100, color: color,
+                                   track: NSColor(white: 1, alpha: 0.18), least: 0.02)
             if let glyph = glyph {
                 // Fit the glyph inside the ring, keeping its shape.
                 let room = inset.width - width - 3
@@ -278,8 +264,8 @@ final class BluetoothBarItem: CustomButtonTouchBarItem, TearDownable {
                     if self.design == .charging, device.charging.contains(level.part) {
                         let caption = level.part == "Main" ? device.name : level.part
                         choices.append(ChoiceBar.Choice(caption: caption,
-                                                        value: ChoiceBar.value("\(level.percent)", unit: "%", color: BluetoothBarItem.green),
-                                                        mark: "Charging", markColor: BluetoothBarItem.green))
+                                                        value: ChoiceBar.value("\(level.percent)", unit: "%", color: Accent.green),
+                                                        mark: "Charging", markColor: Accent.green))
                         continue
                     }
                     if self.design == .rings {

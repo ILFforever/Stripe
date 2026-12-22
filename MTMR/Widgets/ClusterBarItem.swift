@@ -35,7 +35,7 @@ class ClusterBarItem: NSCustomTouchBarItem, TearDownable {
     static var standardBackground: NSColor {
         CustomButtonTouchBarItem.glass ? CustomButtonTouchBarItem.glassFill : CustomButtonTouchBarItem.standardKeyColor
     }
-    static let standardCornerRadius: CGFloat = 6
+    static let standardCornerRadius = Theme.stripe.chrome.keyRadius
 
     init(identifier: NSTouchBarItem.Identifier, items definitions: [BarItemDefinition], options: ClusterOptions,
          definition: BarItemDefinition, bar: TouchBarController) {

@@ -96,23 +96,14 @@ final class ClaudePanel: NSObject, NSTouchBarDelegate {
         }
         pages.heightAnchor.constraint(equalToConstant: ItemStyle.barHeight).isActive = true
 
-        let nav = PanelSegments([.image(MascotRenderer.icon), .text("/"), .symbol("chart.bar.fill")])
+        let nav = PanelSegments([.image(MascotRenderer.icon), .text("/"), .symbol("chart.bar.fill")], names: ["Status", "Commands", "Stats"])
         nav.onChange = { [weak self] index in
             self?.openedAutomatically = false // you've started using it: stays until you close it
             self?.setPage(Page(rawValue: index) ?? .status)
         }
         self.nav = nav
 
-        let back = PanelBackButton(pointing: side) { [weak self] in self?.close() }
-        let divider = PanelDivider()
-        let views: [NSView] = side == .left ? [back, divider, pages, nav] : [pages, nav, divider, back]
-        let stack = NSStackView(views: views)
-        stack.orientation = .horizontal
-        stack.distribution = .fill
-        stack.spacing = 6
-        stack.edgeInsets = NSEdgeInsets(top: 0, left: 4, bottom: 0, right: 4)
-        stack.setHuggingPriority(.init(1), for: .horizontal)
-        let slab = PanelSlab(content: stack)
+        let slab = PanelSlab(content: PanelRow([pages, nav], back: side) { [weak self] in self?.close() })
         view = slab
 
         setPage(model.mood == .waiting ? .status : page)
@@ -297,6 +288,18 @@ final class ClaudeStatusView: NSView {
         let tap = NSClickGestureRecognizer(target: self, action: #selector(tapped))
         tap.allowedTouchTypes = .direct
         addGestureRecognizer(tap)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
+    }
+
+    override func accessibilityLabel() -> String? {
+        let scene = model.scene()
+        return "Claude, \(scene.title), \(scene.subtitle)"
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        onTap?()
+        return true
     }
 
     required init?(coder _: NSCoder) {
@@ -334,10 +337,16 @@ final class ClaudeStatsTilesView: NSView {
         super.init(frame: .zero)
         setContentHuggingPriority(.init(1), for: .horizontal)
         setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.staticText)
     }
 
     required init?(coder _: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    override func accessibilityValue() -> Any? {
+        tiles().map { "\($0.caption) \($0.value)\($0.detail)" }.joined(separator: ", ")
     }
 
     override var isFlipped: Bool { true }
@@ -350,7 +359,6 @@ final class ClaudeStatsTilesView: NSView {
         var dim = false
     }
 
-    private static let captionFont = NSFont.systemFont(ofSize: 9, weight: .semibold)
     private static let valueFont = NSFont.monospacedDigitSystemFont(ofSize: 14, weight: .semibold)
     private static let detailFont = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular)
     private static let gaugeWidth: CGFloat = 44
@@ -417,7 +425,7 @@ final class ClaudeStatsTilesView: NSView {
         var x: CGFloat = 0
         let pad = PanelTile.padding
         for tile in tiles() {
-            let content = max(w(tile.caption, Self.captionFont),
+            let content = max(w(tile.caption, PanelTile.captionFont),
                               (tile.gauge == nil ? 0 : Self.gaugeWidth + 6) + w(tile.value, Self.valueFont) + w(tile.detail, Self.detailFont))
             let width = ceil(content) + 2 * pad
             guard x + width <= bounds.width + 0.5 else { break }
@@ -426,7 +434,7 @@ final class ClaudeStatsTilesView: NSView {
             c.setFillColor(chrome.tileFill.cgColor)
             c.addPath(CGPath(roundedRect: rect, cornerWidth: chrome.tileRadius, cornerHeight: chrome.tileRadius, transform: nil))
             c.fillPath()
-            DetailsRenderer.text(tile.caption, Self.captionFont, chrome.captionText, at: NSPoint(x: x + pad, y: 3))
+            DetailsRenderer.text(tile.caption, PanelTile.captionFont, chrome.captionText, at: NSPoint(x: x + pad, y: 3))
             var vx = x + pad
             if let g = tile.gauge {
                 DetailsRenderer.gauge(c, x: vx, y: 19, pct: g, width: Self.gaugeWidth)

@@ -37,6 +37,12 @@ struct ClaudeOptions: Equatable {
 }
 
 final class ClaudeBarItem: CustomButtonTouchBarItem, TearDownable {
+    override class var spokenName: String? { "Claude" }
+    override var spokenReading: String? {
+        let scene = model.scene()
+        return [scene.title, scene.subtitle].filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+
     private let options: ClaudeOptions
     private let model = ClaudeStatusModel.shared
     private var subscription: ClaudeTicker.Subscription?
@@ -79,7 +85,7 @@ final class ClaudeBarItem: CustomButtonTouchBarItem, TearDownable {
         let title = NSAttributedString(string: scene.title, attributes: [.font: lineTitleFont, .foregroundColor: color,
                                                                           .paragraphStyle: para])
         let detail = NSAttributedString(string: detail, attributes: [
-            .font: lineDetailFont, .foregroundColor: NSColor(white: 1, alpha: 0.6), .paragraphStyle: para])
+            .font: lineDetailFont, .foregroundColor: Theme.current.chrome.secondaryText, .paragraphStyle: para])
         let width = rect.maxX - x
         title.draw(with: NSRect(x: x, y: rect.minY - 1, width: width, height: 17), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
         detail.draw(with: NSRect(x: x, y: rect.minY + 14.5, width: width, height: 14), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])

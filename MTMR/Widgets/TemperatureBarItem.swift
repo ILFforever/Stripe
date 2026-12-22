@@ -42,6 +42,8 @@ final class TemperatureBarItem: CustomButtonTouchBarItem, TearDownable {
         case quiet
     }
 
+    override class var spokenName: String? { "Temperature" }
+
     private let show: Show
     private let design: Design
     private let fahrenheit: Bool
@@ -101,11 +103,8 @@ final class TemperatureBarItem: CustomButtonTouchBarItem, TearDownable {
     /// The gauge's color: green while cool, then orange and red.
     private func gaugeColor(_ celsius: Double?) -> NSColor {
         let warm = color(celsius)
-        return warm == .white ? TemperatureBarItem.green : warm
+        return warm == .white ? Accent.green : warm
     }
-
-    private static let green = NSColor(srgbRed: 0x30 / 255, green: 0xD1 / 255, blue: 0x58 / 255, alpha: 1)
-    private static let ssdColor = NSColor(srgbRed: 0x64 / 255, green: 0xD2 / 255, blue: 1, alpha: 1)
 
     private func inUnits(_ celsius: Double) -> Double { fahrenheit ? celsius * 9 / 5 + 32 : celsius }
 
@@ -125,8 +124,8 @@ final class TemperatureBarItem: CustomButtonTouchBarItem, TearDownable {
 
     private var thermal: (word: String, detail: String, color: NSColor) {
         switch ProcessInfo.processInfo.thermalState {
-        case .nominal: return ("Normal", "No throttling", TemperatureBarItem.green)
-        case .fair: return ("Fair", "Warm, no throttling", NSColor(srgbRed: 1, green: 0xD6 / 255, blue: 0x0A / 255, alpha: 1))
+        case .nominal: return ("Normal", "No throttling", Accent.green)
+        case .fair: return ("Fair", "Warm, no throttling", Accent.yellow)
         case .serious: return ("Serious", "Throttling", theme.readouts.low)
         case .critical: return ("Critical", "Throttling hard", theme.readouts.critical)
         @unknown default: return ("Unknown", "—", .white)
@@ -152,9 +151,8 @@ final class TemperatureBarItem: CustomButtonTouchBarItem, TearDownable {
         case .today:
             let warm = color(cpu)
             if !ownSymbol {
-                image = NSImage(systemSymbolName: show == .fan ? "fanblades" : "thermometer.medium", accessibilityDescription: nil)?
-                    .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 16, weight: .regular)
-                        .applying(NSImage.SymbolConfiguration(paletteColors: [warm == .white ? StripeReadout.dim : warm])))
+                image = NSImage.symbol(show == .fan ? "fanblades" : "thermometer.medium", size: 16,
+                                       color: warm == .white ? StripeReadout.dim : warm)
             }
             switch show {
             case .temperature:
@@ -177,7 +175,9 @@ final class TemperatureBarItem: CustomButtonTouchBarItem, TearDownable {
             let state = thermal
             if !ownSymbol { image = TemperatureBarItem.dot(state.color) }
             let serious = ProcessInfo.processInfo.thermalState == .serious || ProcessInfo.processInfo.thermalState == .critical
-            backgroundColor = serious ? state.color.withAlphaComponent(0.22) : nil
+            // Changing the background rebuilds the key; only do it when it changes.
+            let background = serious ? state.color.withAlphaComponent(0.22) : nil
+            if backgroundColor != background { backgroundColor = background }
             let text = NSMutableAttributedString(string: state.word, attributes: [
                 .font: NSFont.systemFont(ofSize: 15, weight: .semibold),
                 .foregroundColor: serious ? state.color : NSColor.white,
@@ -200,13 +200,8 @@ final class TemperatureBarItem: CustomButtonTouchBarItem, TearDownable {
             ])
             if let rpm = readings.fans.first, rpm >= 1 {
                 text.append(StripeReadout.gap(8))
-                if let glyph = NSImage(systemSymbolName: "fanblades", accessibilityDescription: "Fan")?
-                    .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 12, weight: .regular)
-                        .applying(NSImage.SymbolConfiguration(paletteColors: [StripeReadout.dim]))) {
-                    let attachment = NSTextAttachment()
-                    attachment.image = glyph
-                    attachment.bounds = NSRect(x: 0, y: -1, width: glyph.size.width, height: glyph.size.height)
-                    text.append(NSAttributedString(attachment: attachment))
+                if let glyph = NSImage.symbol("fanblades", size: 12, color: StripeReadout.dim, description: "Fan") {
+                    text.append(StripeReadout.inline(glyph, y: -1))
                 }
                 text.append(NSAttributedString(string: String(format: " %.0f", rpm), attributes: [
                     .font: NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .regular), .foregroundColor: StripeReadout.dim,
@@ -243,7 +238,7 @@ final class TemperatureBarItem: CustomButtonTouchBarItem, TearDownable {
                 stroke.setStroke()
                 path.stroke()
             }
-            arc(to: 1, NSColor(white: 1, alpha: 0.22))
+            arc(to: 1, StripeReadout.track)
             if fraction > 0 { arc(to: max(fraction, 0.04), color) }
             return true
         }
@@ -286,9 +281,15 @@ final class TemperatureBarItem: CustomButtonTouchBarItem, TearDownable {
         rpm >= 1 ? ChoiceBar.value(String(format: "%.0f", rpm), unit: "rpm") : ChoiceBar.text("Off", dim: true)
     }
 
+    private typealias Sensor = (name: String, celsius: Double, range: (Double, Double), hot: Double, critical: Double)
+
+    private func sensorChoice(_ sensor: Sensor) -> ChoiceBar.Choice {
+        ChoiceBar.Choice(caption: sensor.name, value: tileValue(sensor.celsius, hot: sensor.hot, critical: sensor.critical))
+    }
+
     /// The sensors as tiles: name, °C range for a meter (gauge design), hot and critical.
-    private var sensors: [(name: String, celsius: Double, range: (Double, Double), hot: Double, critical: Double)] {
-        var list: [(String, Double, (Double, Double), Double, Double)] = []
+    private var sensors: [Sensor] {
+        var list: [Sensor] = []
         if let cpu = readings.cpu { list.append(("CPU", cpu, (30, 105), 80, 95)) }
         if let ssd = readings.ssd { list.append(("SSD", ssd, (20, 80), 60, 70)) }
         if let battery = readings.battery { list.append(("Battery", battery, (15, 50), 40, 45)) }
@@ -304,9 +305,7 @@ final class TemperatureBarItem: CustomButtonTouchBarItem, TearDownable {
     }
 
     private static func meter(_ fraction: CGFloat, _ color: NSColor) -> PanelMeter {
-        let meter = PanelMeter(fraction: fraction, color: color)
-        meter.widthAnchor.constraint(equalToConstant: 44).isActive = true
-        return meter
+        PanelMeter(fraction: fraction, color: color, width: PanelMeter.tileWidth)
     }
 
     /// Every reading across the bar, read afresh, in the key's design.
@@ -317,18 +316,19 @@ final class TemperatureBarItem: CustomButtonTouchBarItem, TearDownable {
             var strip = false
             switch self.design {
             case .today:
-                choices = self.sensors.map { ChoiceBar.Choice(caption: $0.name, value: self.tileValue($0.celsius, hot: $0.hot, critical: $0.critical)) }
+                choices = self.sensors.map(self.sensorChoice)
                 choices += self.fanChoices(meters: false)
             case .thermal:
                 let state = self.thermal
                 choices = [ChoiceBar.Choice(caption: "Thermal", value: ChoiceBar.text(state.detail), mark: state.word, markColor: state.color)]
-                choices += self.sensors.map { ChoiceBar.Choice(caption: $0.name, value: self.tileValue($0.celsius, hot: $0.hot, critical: $0.critical)) }
+                choices += self.sensors.map(self.sensorChoice)
                 choices += self.fanChoices(meters: false)
             case .gauge:
                 choices = self.sensors.map { sensor in
-                    let meter = PanelMeter(fraction: TemperatureBarItem.fraction(sensor.celsius, from: sensor.range.0, to: sensor.range.1),
-                                           color: self.gaugeColor(sensor.celsius >= sensor.critical ? 999 : sensor.celsius >= sensor.hot ? 85 : 0))
-                    meter.widthAnchor.constraint(equalToConstant: 44).isActive = true
+                    // Each sensor's own hot and critical, on the gauge's scale.
+                    let meter = TemperatureBarItem.meter(
+                        TemperatureBarItem.fraction(sensor.celsius, from: sensor.range.0, to: sensor.range.1),
+                        self.gaugeColor(sensor.celsius >= sensor.critical ? 999 : sensor.celsius >= sensor.hot ? 85 : 0))
                     return ChoiceBar.Choice(caption: sensor.name, value: self.tileValue(sensor.celsius, hot: sensor.hot, critical: sensor.critical),
                                             accessory: meter)
                 }
@@ -336,12 +336,10 @@ final class TemperatureBarItem: CustomButtonTouchBarItem, TearDownable {
             case .history:
                 let sensors = self.sensors
                 if let cpu = sensors.first(where: { $0.name == "CPU" }) {
-                    choices.append(ChoiceBar.Choice(caption: "CPU", value: self.tileValue(cpu.celsius, hot: cpu.hot, critical: cpu.critical)))
+                    choices.append(self.sensorChoice(cpu))
                 }
                 choices.append(self.historyChoice())
-                choices += sensors.filter { $0.name != "CPU" }.map {
-                    ChoiceBar.Choice(caption: $0.name, value: self.tileValue($0.celsius, hot: $0.hot, critical: $0.critical))
-                }
+                choices += sensors.filter { $0.name != "CPU" }.map(self.sensorChoice)
                 choices += self.fanChoices(meters: false)
             case .quiet:
                 strip = true
@@ -358,12 +356,12 @@ final class TemperatureBarItem: CustomButtonTouchBarItem, TearDownable {
 
     /// "LAST 10 MIN · CPU SSD" over both lines, the CPU's low–high as the value.
     private func historyChoice() -> ChoiceBar.Choice {
-        let font = NSFont.systemFont(ofSize: 9, weight: .semibold)
+        let font = PanelTile.captionFont
         let gray = theme.chrome.captionText
         let caption = NSMutableAttributedString(string: "LAST 10 MIN ·", attributes: [.font: font, .foregroundColor: gray])
-        caption.append(NSAttributedString(string: " CPU", attributes: [.font: font, .foregroundColor: TemperatureBarItem.green]))
+        caption.append(NSAttributedString(string: " CPU", attributes: [.font: font, .foregroundColor: Accent.green]))
         if history.contains(where: { $0.ssd != nil }) {
-            caption.append(NSAttributedString(string: " SSD", attributes: [.font: font, .foregroundColor: TemperatureBarItem.ssdColor]))
+            caption.append(NSAttributedString(string: " SSD", attributes: [.font: font, .foregroundColor: Accent.cyan]))
         }
         let cpu = history.compactMap(\.cpu)
         let value: NSAttributedString
@@ -372,8 +370,8 @@ final class TemperatureBarItem: CustomButtonTouchBarItem, TearDownable {
         } else {
             value = ChoiceBar.text("Gathering", dim: true)
         }
-        let graph = TemperatureGraphView(series: [(cpu, TemperatureBarItem.green),
-                                                  (history.compactMap(\.ssd), TemperatureBarItem.ssdColor)])
+        let graph = TemperatureGraphView(series: [(cpu, Accent.green),
+                                                  (history.compactMap(\.ssd), Accent.cyan)])
         graph.widthAnchor.constraint(equalToConstant: 160).isActive = true
         return ChoiceBar.Choice(caption: "", value: value, captionText: caption, accessory: graph)
     }

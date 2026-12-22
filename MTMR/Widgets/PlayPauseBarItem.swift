@@ -7,10 +7,15 @@
 //  while paused), or with "litWhilePlaying": "play" what's happening. It counts
 //  as active (for "activeBackground") while playing.
 //
+//    { "type": "play", "litWhilePlaying": "pause", "player": "com.spotify.client" }
+//
 
 import Cocoa
 
 class PlayPauseBarItem: CustomButtonTouchBarItem, TearDownable {
+    override class var spokenName: String? { "Play or pause" }
+    override var spokenState: String? { NowPlaying.shared.isPlaying.map { $0 ? "playing" : "paused" } }
+
     private var observer: NSObjectProtocol?
     private let litWhilePlaying: PlayPauseIcon.Half
 
@@ -53,7 +58,7 @@ class PlayPauseBarItem: CustomButtonTouchBarItem, TearDownable {
 
 /// The system's ▶❙❙ icon with one half dimmed.
 enum PlayPauseIcon {
-    private static let base = NSImage(named: NSImage.touchBarPlayPauseTemplateName)!
+    private static let base = NSImage(named: NSImage.touchBarPlayPauseTemplateName) ?? NSImage()
     private static let dimmed: CGFloat = 0.35
 
     enum Half { case play, pause }

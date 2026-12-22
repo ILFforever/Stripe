@@ -5,30 +5,35 @@
 //  Created by Anton Palgunov on 23/02/2019.
 //  Copyright © 2019 Anton Palgunov. All rights reserved.
 //
+//  How fast the Mac is receiving and sending, on the interface its traffic goes
+//  out on (PrimaryInterface).
+//
+//    { "type": "network", "flip": false, "units": "dynamic" }
+//
+//  "flip": up over down. "units": "B/s", "KB/s", "MB/s", "GB/s", or whichever fits.
+//
 
-import Foundation
+import AppKit
 
-class NetworkBarItem: CustomButtonTouchBarItem, Widget, TearDownable {
+class NetworkBarItem: CustomButtonTouchBarItem, TearDownable {
+    override class var spokenName: String? { "Network" }
+    override var spokenReading: String? {
+        super.spokenReading?.replacingOccurrences(of: "↓", with: "down ").replacingOccurrences(of: "↑", with: "up ")
+    }
+
     private var bandwidthProcess: Process?
     private var dataObserver: NSObjectProtocol?
-
     private var activityObserver: NSObjectProtocol?
+    private let interface = PrimaryInterface()
 
     func tearDown() {
         activityObserver.map(NotificationCenter.default.removeObserver)
         activityObserver = nil
+        interface.stop()
         stopMonitoringProcess()
     }
 
-    private func stopMonitoringProcess() {
-        if let observer = dataObserver { NotificationCenter.default.removeObserver(observer) }
-        dataObserver = nil
-        bandwidthProcess?.terminate()
-        bandwidthProcess = nil
-    }
-
-    static var name: String = "network"
-    static var identifier: String = "com.toxblh.mtmr.network"
+    static let identifier = "com.toxblh.mtmr.network"
     
     private let flip: Bool
     private let units: String
@@ -41,17 +46,10 @@ class NetworkBarItem: CustomButtonTouchBarItem, Widget, TearDownable {
         // Wide enough for any reading, so the key keeps its size as speeds change.
         minimumTitleWidth = ceil(NSAttributedString(string: "↑000.0 KB/s", attributes: [.font: NetworkBarItem.titleFont]).size().width
             + NetworkBarItem.arrowGap)
-        startMonitoringProcess()
-        // netstat reports every second; stop it while the displays sleep, and start it
-        // afresh on waking (resumed, its first line would span the whole pause).
+        restartMonitoringProcess()
+        interface.onChange = { [weak self] in self?.restartMonitoringProcess() }
         activityObserver = NotificationCenter.default.addObserver(forName: BarActivity.didChange, object: nil, queue: .main) {
-            [weak self] _ in
-            guard let self = self else { return }
-            if BarActivity.shared.isAwake {
-                if self.bandwidthProcess == nil { self.startMonitoringProcess() }
-            } else {
-                self.stopMonitoringProcess()
-            }
+            [weak self] _ in self?.restartMonitoringProcess()
         }
     }
 
@@ -59,92 +57,72 @@ class NetworkBarItem: CustomButtonTouchBarItem, Widget, TearDownable {
         fatalError("init(coder:) has not been implemented")
     }
 
-    func startMonitoringProcess() {
-        var pipe: Pipe
-        var outputHandle: FileHandle
-        var dataAvailable: NSObjectProtocol?
+    /// netstat reports the active interface's traffic every second. It's started afresh
+    /// when that interface changes and on waking (its first report covers its own first
+    /// second, so neither shows a false spike), and stopped while the displays sleep.
+    /// It rather than the kernel's counters: those are rounded to 1 KB for other apps.
+    private func restartMonitoringProcess() {
+        stopMonitoringProcess()
+        guard BarActivity.shared.isAwake else { return }
+        guard let name = interface.name else { return show((down: 0, up: 0)) } // offline
 
-        pipe = Pipe()
-        bandwidthProcess = Process()
-        bandwidthProcess?.launchPath = "/usr/bin/env"
-        bandwidthProcess?.arguments = ["netstat", "-w1", "-l", "en0"]
-        bandwidthProcess?.standardOutput = pipe
-
-        outputHandle = pipe.fileHandleForReading
-        outputHandle.waitForDataInBackgroundAndNotify(forModes: [RunLoop.Mode.common])
-
-        dataAvailable = NotificationCenter.default.addObserver(
-            forName: NSNotification.Name.NSFileHandleDataAvailable,
-            object: outputHandle,
-            queue: nil
-        ) { [weak self] _ -> Void in
-            guard let self = self else { return }
-            let data = pipe.fileHandleForReading.availableData
-            if data.count > 0 {
-                if let str = NSString(data: data, encoding: String.Encoding.utf8.rawValue) {
-                    // "packets errs bytes packets errs bytes colls": bytes in, then out.
-                    let fields = str.replacingOccurrences(of: "  ", with: " ").split(separator: " ")
-                    if fields.count >= 6, let down = UInt64(fields[2]), let up = UInt64(fields[5]) {
-                        self.setTitle(up: self.getHumanizeSize(speed: up), down: self.getHumanizeSize(speed: down))
-                    }
-                }
-                outputHandle.waitForDataInBackgroundAndNotify()
-            } else if let dataAvailable = dataAvailable {
-                NotificationCenter.default.removeObserver(dataAvailable)
-            }
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/sbin/netstat")
+        process.arguments = ["-w1", "-I", name]
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        let output = pipe.fileHandleForReading
+        dataObserver = NotificationCenter.default.addObserver(forName: .NSFileHandleDataAvailable, object: output, queue: nil) {
+            [weak self] _ in
+            let data = output.availableData
+            guard let self = self, !data.isEmpty else { return } // netstat ended
+            if let speeds = NetworkBarItem.speeds(in: String(decoding: data, as: UTF8.self)) { self.show(speeds) }
+            output.waitForDataInBackgroundAndNotify(forModes: [.common])
         }
-
-        dataObserver = dataAvailable
-        bandwidthProcess?.launch()
+        do {
+            try process.run()
+        } catch {
+            print("network item: \(error)")
+            return stopMonitoringProcess()
+        }
+        output.waitForDataInBackgroundAndNotify(forModes: [.common])
+        bandwidthProcess = process
     }
 
-    func getHumanizeSize(speed: UInt64) -> String {
-        let humanText: String
-        
-        func speedB(speed: UInt64)-> String {
-            return String(format: "%.0f", Double(speed)) + " B/s"
-        }
-        
-        func speedKB(speed: UInt64)-> String {
-            return String(format: "%.1f", Double(speed) / 1024) + " KB/s"
-        }
-        
-        func speedMB(speed: UInt64)-> String {
-            return String(format: "%.1f", Double(speed) / (1024 * 1024)) + " MB/s"
-        }
-        
-        func speedGB(speed: UInt64)-> String {
-            return String(format: "%.2f", Double(speed) / (1024 * 1024 * 1024)) + " GB/s"
-        }
-        
-        switch self.units {
-        case "B/s":
-            humanText = speedB(speed: speed)
-        case "KB/s":
-            humanText = speedKB(speed: speed)
-        case "MB/s":
-            humanText = speedMB(speed: speed)
-        case "GB/s":
-            humanText = speedGB(speed: speed)
-        default:
-            if speed < 1024 {
-                humanText = speedB(speed: speed)
-            } else if speed < (1024 * 1024) {
-                humanText = speedKB(speed: speed)
-            } else if speed < (1024 * 1024 * 1024) {
-                humanText = speedMB(speed: speed)
-            } else {
-                humanText = speedGB(speed: speed)
-            }
-        }
-
-        return humanText
+    private func stopMonitoringProcess() {
+        dataObserver.map(NotificationCenter.default.removeObserver)
+        dataObserver = nil
+        bandwidthProcess?.terminate()
+        bandwidthProcess = nil
     }
-    
+
+    /// The last report in netstat's output, whose columns are "packets errs bytes
+    /// packets errs bytes colls": in, then out. Nil for its headers.
+    static func speeds(in output: String) -> (down: UInt64, up: UInt64)? {
+        for line in output.split(separator: "\n").reversed() {
+            let fields = line.split(separator: " ")
+            if fields.count >= 6, let down = UInt64(fields[2]), let up = UInt64(fields[5]) { return (down, up) }
+        }
+        return nil
+    }
+
+    private func show(_ speeds: (down: UInt64, up: UInt64)) {
+        setTitle(up: NetworkBarItem.readable(speeds.up, units: units), down: NetworkBarItem.readable(speeds.down, units: units))
+    }
+
+    /// "1.2 KB/s", in the unit given or, for "dynamic", the largest that fits.
+    static func readable(_ speed: UInt64, units: String) -> String {
+        let steps: [(unit: String, bytes: Double, decimals: Int)] = [
+            ("B/s", 1, 0), ("KB/s", 1024, 1), ("MB/s", 1_048_576, 1), ("GB/s", 1_073_741_824, 2),
+        ]
+        let step = steps.first { $0.unit == units } ?? steps.last { Double(speed) >= $0.bytes } ?? steps[0]
+        return String(format: "%.\(step.decimals)f ", Double(speed) / step.bytes) + step.unit
+    }
+
     /// Stripe: cyan up, green down, and the units dimmed beside the figures.
     private var arrowColors: (up: NSColor, down: NSColor) {
-        theme.stripeWidgets ? (NSColor(srgbRed: 0x64 / 255, green: 0xD2 / 255, blue: 1, alpha: 1),
-                               NSColor(srgbRed: 0x30 / 255, green: 0xD1 / 255, blue: 0x58 / 255, alpha: 1))
+        theme.stripeWidgets ? (Accent.cyan,
+                               Accent.green)
             : (.systemBlue, .systemRed)
     }
 
@@ -158,48 +136,24 @@ class NetworkBarItem: CustomButtonTouchBarItem, Widget, TearDownable {
         return result
     }
 
-    func appendUpSpeed(appendString: NSMutableAttributedString, up: String, titleFont: NSFont, newStr: Bool = false) {
-        appendString.append(NSMutableAttributedString(
-            string: newStr ? "\n↑" : "↑",
-            attributes: [
-                NSAttributedString.Key.foregroundColor: arrowColors.up,
-                NSAttributedString.Key.font: titleFont,
-                NSAttributedString.Key.kern: NetworkBarItem.arrowGap,
-                ]))
-        
-        appendString.append(speed(up, font: titleFont))
+    /// "↑1.2 KB/s", the arrow in `color`.
+    private func line(_ arrow: String, _ text: String, color: NSColor) -> NSAttributedString {
+        let font = NetworkBarItem.titleFont
+        let line = NSMutableAttributedString(string: arrow, attributes: [.foregroundColor: color, .font: font, .kern: NetworkBarItem.arrowGap])
+        line.append(speed(text, font: font))
+        return line
     }
-    
-    func appendDownSpeed(appendString: NSMutableAttributedString, down: String, titleFont: NSFont, newStr: Bool = false) {
-        appendString.append(NSMutableAttributedString(
-            string: newStr ? "\n↓" : "↓",
-            attributes: [
-                NSAttributedString.Key.foregroundColor: arrowColors.down,
-                NSAttributedString.Key.font: titleFont,
-                NSAttributedString.Key.kern: NetworkBarItem.arrowGap,
-                ]))
-            
-            appendString.append(speed(down, font: titleFont))
-    }
-    
+
     private static let titleFont = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .regular)
     /// Space between an arrow and its speed.
     private static let arrowGap: CGFloat = 2
 
-    func setTitle(up: String, down: String) {
-        let titleFont = NetworkBarItem.titleFont
-        
-        let newTitle: NSMutableAttributedString = NSMutableAttributedString(string: "")
-        
-        if (self.flip) {
-            appendUpSpeed(appendString: newTitle, up: up, titleFont: titleFont)
-            appendDownSpeed(appendString: newTitle, down: down, titleFont: titleFont, newStr: true)
-        } else {
-            appendDownSpeed(appendString: newTitle, down: down, titleFont: titleFont)
-            appendUpSpeed(appendString: newTitle, up: up, titleFont: titleFont, newStr: true)
+    private func setTitle(up: String, down: String) {
+        let newTitle = NSMutableAttributedString()
+        for (index, isUp) in [flip, !flip].enumerated() {
+            newTitle.append(line((index == 0 ? "" : "\n") + (isUp ? "↑" : "↓"), isUp ? up : down,
+                                 color: isUp ? arrowColors.up : arrowColors.down))
         }
-        
-        
         // Two 12pt lines leave 3pt above and below in the 30pt key; the button
         // cell centers the block (see CustomButtonCell.drawTitle).
         let paragraph = NSMutableParagraphStyle()
@@ -207,7 +161,6 @@ class NetworkBarItem: CustomButtonTouchBarItem, Widget, TearDownable {
         paragraph.maximumLineHeight = 12
         paragraph.alignment = .left
         newTitle.addAttribute(.paragraphStyle, value: paragraph, range: NSRange(location: 0, length: newTitle.length))
-
-        self.attributedTitle = newTitle
+        attributedTitle = newTitle
     }
 }

@@ -24,9 +24,9 @@ class CustomButtonTouchBarItem: NSCustomTouchBarItem, NSGestureRecognizerDelegat
     
     var actions: [ItemAction] = [] {
         didSet {
-            multiClick.isDoubleClickEnabled = actions.filter({ $0.trigger == .doubleTap }).count > 0
-            multiClick.isTripleClickEnabled = actions.filter({ $0.trigger == .tripleTap }).count > 0
-            longClick.isEnabled = actions.filter({ $0.trigger == .longTap }).count > 0
+            multiClick.isDoubleClickEnabled = actions.contains { $0.trigger == .doubleTap }
+            multiClick.isTripleClickEnabled = actions.contains { $0.trigger == .tripleTap }
+            longClick.isEnabled = actions.contains { $0.trigger == .longTap }
         }
     }
     var finishViewConfiguration: ()->() = {}
@@ -112,6 +112,48 @@ class CustomButtonTouchBarItem: NSCustomTouchBarItem, NSGestureRecognizerDelegat
     func setBuiltInActive(_ active: Bool) {
         hasOnOffState = true
         if style.activeWhen == nil { isActive = active }
+    }
+
+    // MARK: Accessibility
+
+    /// What VoiceOver calls this kind of item; nil for keys whose title is their name.
+    class var spokenName: String? { nil }
+
+    /// This item's name, for a plain key that only shows an icon (StripeKeys.nameKey sets it).
+    var keyName: String?
+
+    var spokenLabel: String {
+        if let name = keyName ?? Self.spokenName { return name }
+        let title = CustomButtonTouchBarItem.spoken(attributedTitle)
+        return title.isEmpty ? image?.accessibilityDescription ?? "" : title
+    }
+
+    /// What the item reads out after its name: what it shows, for items that draw a reading.
+    var spokenReading: String? {
+        keyName ?? Self.spokenName == nil ? nil : CustomButtonTouchBarItem.spoken(attributedTitle)
+    }
+
+    /// "on" or "off" for a toggle.
+    var spokenState: String? { hasOnOffState || style.activeWhen != nil ? (isActive ? "on" : "off") : nil }
+
+    final var spokenValue: String? {
+        let parts = [spokenReading, spokenState].compactMap { $0 }.filter { !$0.isEmpty }
+        return parts.isEmpty ? nil : parts.joined(separator: ", ")
+    }
+
+    /// A title as words: pictures in it by their descriptions, lines and padding as pauses.
+    static func spoken(_ title: NSAttributedString) -> String {
+        var words = ""
+        title.enumerateAttribute(.attachment, in: NSRange(location: 0, length: title.length)) { value, range, _ in
+            if let attachment = value as? NSTextAttachment {
+                words += " " + (attachment.image?.accessibilityDescription ?? "") + " "
+            } else {
+                words += title.attributedSubstring(from: range).string
+            }
+        }
+        return words.split(separator: "\n").map { line in
+            line.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        }.filter { !$0.isEmpty }.joined(separator: ", ")
     }
 
     // MARK: Toggle feel
@@ -336,8 +378,7 @@ class CustomButtonTouchBarItem: NSCustomTouchBarItem, NSGestureRecognizerDelegat
     /// `pointSize`: smaller for tall symbols (doc.on.clipboard), so they sit
     /// as large as their neighbours.
     func stripeSymbol(_ name: String, pointSize: CGFloat = 16) -> NSImage? {
-        let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
-            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: pointSize, weight: .regular))
+        let image = NSImage.symbol(name, size: pointSize)
         image?.isTemplate = true
         return image
     }
@@ -456,7 +497,6 @@ class CustomButtonTouchBarItem: NSCustomTouchBarItem, NSGestureRecognizerDelegat
         switch gr.state {
         case .possible: // tiny hack because we're calling action manually
             callActions(for: .longTap)
-            break
         default:
             break
         }
@@ -500,7 +540,7 @@ class CustomHeightButton: NSButton {
         if let last = measured, last.title.isEqual(to: title) { return last.size }
         let size = title.boundingRect(with: NSSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude),
                                       options: [.usesLineFragmentOrigin]).size
-        measured = (title.copy() as! NSAttributedString, size)
+        measured = (NSAttributedString(attributedString: title), size)
         return size
     }
 
@@ -527,6 +567,16 @@ class CustomButtonCell: NSButtonCell {
     init(parentItem: CustomButtonTouchBarItem) {
         super.init(textCell: "")
         self.parentItem = parentItem
+    }
+
+    // The cell is what VoiceOver sees of a button. The keys act on gestures
+    // rather than a target, so a press runs the single tap's actions itself.
+    override func accessibilityLabel() -> String? { parentItem?.spokenLabel ?? super.accessibilityLabel() }
+    override func accessibilityValue() -> Any? { parentItem?.spokenValue }
+    override func accessibilityPerformPress() -> Bool {
+        guard let item = parentItem else { return false }
+        item.handleGestureSingleTap()
+        return true
     }
 
     override func highlight(_ flag: Bool, withFrame cellFrame: NSRect, in controlView: NSView) {

@@ -14,6 +14,7 @@ enum WindowLayouts {
     static func open(closeSide: Align) {
         let choices: [ChoiceBar.Choice] = WindowSnap.Target.layouts.map { target in
             var choice = ChoiceBar.Choice(caption: "", value: NSAttributedString(), action: { WindowSnap.snap(target) })
+            choice.spokenName = target.name
             // The next display has no part of the screen to draw: its symbol instead.
             choice.picture = target.region.map { WindowLayoutPicture(region: $0) } ?? symbolView(target.symbol)
             return choice
@@ -22,10 +23,7 @@ enum WindowLayouts {
     }
 
     private static func symbolView(_ name: String) -> NSView {
-        let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
-            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 15, weight: .regular)
-                .applying(NSImage.SymbolConfiguration(paletteColors: [.white])))
-        let view = NSImageView(image: image ?? NSImage())
+        let view = NSImageView(image: NSImage.symbol(name, size: 15, color: .white) ?? NSImage())
         view.setContentHuggingPriority(.required, for: .horizontal)
         return view
     }

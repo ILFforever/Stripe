@@ -1,41 +1,26 @@
-import AppKit
-import AVFoundation
-import Cocoa
-import CoreAudio
+//
+//  BrightnessViewController.swift
+//  MTMR
+//
+//  The built-in display's brightness slider. macOS doesn't announce changes, so
+//  it looks every "refreshInterval" seconds.
+//
+//    { "type": "brightness", "refreshInterval": 0.5, "image": { … } }   // "image": a knob of your own
+//
 
-class BrightnessViewController: NSCustomTouchBarItem, SlidableItem, TearDownable, HasSliderDetents {
-    let detents = SliderDetents()
+import AppKit
+
+class BrightnessViewController: SliderBarItem, TearDownable {
     private var timer: RepeatingTimer?
 
-    private(set) var sliderItem: CustomSlider!
+    override var level: Float {
+        get { BrightnessViewController.getBrightness() }
+        set { BrightnessViewController.setBrightness(level: newValue) }
+    }
 
     init(identifier: NSTouchBarItem.Identifier, refreshInterval: Double, image: NSImage? = nil) {
-        super.init(identifier: identifier)
-
-        if image == nil {
-            sliderItem = CustomSlider()
-            // The MTMR theme keeps MTMR's plain slider: the system knob, no panel or end icons.
-            // (Set first: the range and value set below live in the cell.)
-            if !Theme.current.sliderPanels {
-                sliderItem.cell = CustomSliderCell()
-                // A plain slider has no width of its own; a preset "width" still wins.
-                let width = sliderItem.widthAnchor.constraint(equalToConstant: 240)
-                width.priority = .defaultLow
-                width.isActive = true
-            }
-        } else {
-            sliderItem = CustomSlider(knob: image!)
-        }
-        sliderItem.target = self
-        sliderItem.action = #selector(BrightnessViewController.sliderValueChanged(_:))
-        sliderItem.minValue = 0.0
-        sliderItem.maxValue = 100.0
-        sliderItem.floatValue = BrightnessViewController.getBrightness() * 100
-
-        view = image == nil && Theme.current.sliderPanels ? sliderItem.withEndIcons(min: "sun.min.fill", max: "sun.max.fill") : sliderItem
-
-        // Weakly: a target-action timer kept the item alive until tearDown.
-        timer = RepeatingTimer(interval: refreshInterval, common: true) { [weak self] in self?.updateBrightnessSlider() }
+        super.init(identifier: identifier, name: "Brightness", icons: ("sun.min.fill", "sun.max.fill"), knob: image)
+        timer = RepeatingTimer(interval: refreshInterval, common: true) { [weak self] in self?.showLevel() }
     }
 
     required init?(coder _: NSCoder) {
@@ -47,59 +32,13 @@ class BrightnessViewController: NSCustomTouchBarItem, SlidableItem, TearDownable
         timer = nil
     }
 
-    deinit {
-        sliderItem.unbind(NSBindingName.value)
-    }
-
-    @objc func updateBrightnessSlider() {
-        // Redraw only when the level moved (every half second, it mostly hasn't).
-        let level = BrightnessViewController.getBrightness() * 100
-        guard sliderItem.floatValue != level else { return }
-        sliderItem.floatValue = level
-    }
-
-    /// 0...1, used by press-and-hold sliding on a collapsed popover.
-    var sliderValue: Double {
-        get { return Double(BrightnessViewController.getBrightness()) }
-        set {
-            let clamped = min(max(newValue, 0), 1)
-            BrightnessViewController.setBrightness(level: Float(clamped))
-            sliderItem.floatValue = Float(clamped * 100)
-            detents.update(clamped)
-        }
-    }
-
-    @objc func sliderValueChanged(_ sender: Any) {
-        if let sliderItem = sender as? NSSlider {
-            BrightnessViewController.setBrightness(level: Float32(sliderItem.intValue) / 100.0)
-            detents.update(Double(sliderItem.intValue) / 100)
-        }
-    }
-
     /// The built-in display's brightness, 0...1.
     static func getBrightness() -> Float32 {
-        if let level = DisplayServices.brightness { return level }
-        if #available(OSX 10.13, *) {
-            return Float32(CoreDisplay_Display_GetUserBrightness(0))
-        } else {
-            var level: Float32 = 0.5
-            let service = IOServiceGetMatchingService(kIOMasterPortDefault, IOServiceMatching("IODisplayConnect"))
-
-            IODisplayGetFloatParameter(service, 0, kIODisplayBrightnessKey as CFString, &level)
-            return level
-        }
+        DisplayServices.brightness ?? Float32(CoreDisplay_Display_GetUserBrightness(0))
     }
 
     static func setBrightness(level: Float) {
-        if DisplayServices.setBrightness(level) { return }
-        if #available(OSX 10.13, *) {
-            CoreDisplay_Display_SetUserBrightness(0, Double(level))
-        } else {
-            let service = IOServiceGetMatchingService(kIOMasterPortDefault, IOServiceMatching("IODisplayConnect"))
-
-            IODisplaySetFloatParameter(service, 1, kIODisplayBrightnessKey as CFString, level)
-            IOObjectRelease(service)
-        }
+        if !DisplayServices.setBrightness(level) { CoreDisplay_Display_SetUserBrightness(0, Double(level)) }
     }
 }
 
