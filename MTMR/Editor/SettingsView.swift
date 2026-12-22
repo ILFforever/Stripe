@@ -290,6 +290,7 @@ struct SettingsView: View {
             ThemeInspector(document: document)
         } else if let item = document.find(session.selection) {
             ItemInspector(item: item, isTopLevel: document.items.contains { $0 === item }, session: session)
+                .equatable() // left alone while dragging; see ==
                 .id(item.id) // fresh field state per item
         } else {
             VStack(spacing: 10) {
@@ -314,6 +315,18 @@ struct SettingsView: View {
     private func openInEditor() {
         document.flushSave()
         NSWorkspace.shared.open(URL(fileURLWithPath: document.path))
+    }
+}
+
+/// Reordering on the bar redraws the window at every swap, and rebuilding the form
+/// each time was the largest part of what a swap cost (SwiftUI can't skip it by
+/// itself: its @AppStorage never compares as unchanged). So during a drag it's
+/// rebuilt only for another item, or by changes to the item, which it observes;
+/// the end of the drag redraws it as usual.
+extension ItemInspector: Equatable {
+    static func == (old: ItemInspector, new: ItemInspector) -> Bool {
+        new.session.dragging != nil && old.session === new.session
+            && old.item === new.item && old.isTopLevel == new.isTopLevel
     }
 }
 

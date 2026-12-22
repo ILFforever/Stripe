@@ -709,54 +709,11 @@ struct ItemLibrary: View {
     let document: PresetDocument
     @ObservedObject var session: EditorSession
     let snapshots: ItemSnapshotModel
-    @ObservedObject private var saved = SavedItems.shared
 
     var body: some View {
         let targeted = session.targetZone == "library"
         VStack(spacing: 0) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    if !savedMatches.isEmpty {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(SavedItems.category)
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundColor(.secondary)
-                                .padding(.leading, 2)
-                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 8)], spacing: 8) {
-                                ForEach(savedMatches) { entry in
-                                    tile(savedInfo(entry))
-                                        .contextMenu {
-                                            Button("Rename…") { SavedItems.promptRename(entry) }
-                                            Button("Delete…") { SavedItems.confirmDelete(entry) }
-                                        }
-                                }
-                            }
-                        }
-                    }
-                    if matches.isEmpty && savedMatches.isEmpty {
-                        Text("No items match \u{201C}\(session.search)\u{201D}")
-                            .foregroundColor(.secondary)
-                            .frame(maxWidth: .infinity)
-                            .padding(.top, 24)
-                    }
-                    ForEach(ItemCatalog.categories.filter { category in matches.contains { $0.category == category } },
-                            id: \.self) { category in
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(category)
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundColor(.secondary)
-                                .padding(.leading, 2)
-                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 8)], spacing: 8) {
-                                ForEach(matches.filter { $0.category == category }, id: \.type) { info in
-                                    tile(info)
-                                }
-                            }
-                        }
-                    }
-                }
-                .padding(.horizontal, 12)
-                .padding(.bottom, 12)
-            }
+            LibraryTiles(document: document, session: session, snapshots: snapshots, search: session.search)
             Divider()
             Label(targeted ? "Release to remove" : "Drag onto the bar to add, or double-click",
                   systemImage: targeted ? "trash" : "hand.draw")
@@ -770,6 +727,64 @@ struct ItemLibrary: View {
             .strokeBorder(Color.red.opacity(targeted ? 0.6 : 0), lineWidth: 2)
             .padding(4))
         .onDrop(of: [.plainText], delegate: LibraryDropDelegate(document: document, session: session))
+    }
+}
+
+/// The library's tiles, apart from the pane around them: that redraws whenever the
+/// drag's target changes, which during a drag along the bar is several times a
+/// second, and rebuilding every tile each time was wasted work.
+private struct LibraryTiles: View {
+    let document: PresetDocument
+    /// Not observed: only used by actions.
+    let session: EditorSession
+    let snapshots: ItemSnapshotModel
+    let search: String
+    @ObservedObject private var saved = SavedItems.shared
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                if !savedMatches.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(SavedItems.category)
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(.secondary)
+                            .padding(.leading, 2)
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 8)], spacing: 8) {
+                            ForEach(savedMatches) { entry in
+                                tile(savedInfo(entry))
+                                    .contextMenu {
+                                        Button("Rename…") { SavedItems.promptRename(entry) }
+                                        Button("Delete…") { SavedItems.confirmDelete(entry) }
+                                    }
+                            }
+                        }
+                    }
+                }
+                if matches.isEmpty && savedMatches.isEmpty {
+                    Text("No items match \u{201C}\(search)\u{201D}")
+                        .foregroundColor(.secondary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 24)
+                }
+                ForEach(ItemCatalog.categories.filter { category in matches.contains { $0.category == category } },
+                        id: \.self) { category in
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(category)
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(.secondary)
+                            .padding(.leading, 2)
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 8)], spacing: 8) {
+                            ForEach(matches.filter { $0.category == category }, id: \.type) { info in
+                                tile(info)
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.bottom, 12)
+        }
     }
 
     /// A library tile: drag it onto the bar, or double-click to add it.
@@ -796,7 +811,7 @@ struct ItemLibrary: View {
 
     /// Saved items whose name or type contains the search text.
     private var savedMatches: [SavedItems.Entry] {
-        let query = session.search.trimmingCharacters(in: .whitespaces)
+        let query = search.trimmingCharacters(in: .whitespaces)
         guard !query.isEmpty else { return saved.entries }
         return saved.entries.filter { entry in
             [entry.name, entry.info.name].contains { $0.localizedCaseInsensitiveContains(query) }
@@ -818,7 +833,7 @@ struct ItemLibrary: View {
 
     /// Item types whose name, type or category contain the search text.
     private var matches: [ItemTypeInfo] {
-        let query = session.search.trimmingCharacters(in: .whitespaces)
+        let query = search.trimmingCharacters(in: .whitespaces)
         guard !query.isEmpty else { return ItemCatalog.all }
         return ItemCatalog.all.filter { info in
             [info.name, info.type, info.category].contains { $0.localizedCaseInsensitiveContains(query) }
