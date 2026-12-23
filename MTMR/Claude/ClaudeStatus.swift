@@ -42,7 +42,29 @@ final class ClaudeStatusModel {
         if let p = preview {
             if now < p.until { m = p.mood } else { preview = nil }
         }
+        answersByKey = waitingSessionId.map { !Self.isWrapped(meta($0)) } ?? true
         setMood(m)
+        followConfig()
+    }
+
+    private var configSession: String?
+    /// Stripe: the account and plan usage shown are those of the config folder the session runs in.
+    private func followConfig() {
+        guard let sid = focusSession?.id, sid != configSession,
+              let folder = meta(sid).first.flatMap(ClaudeConfig.folder(ofTranscript:)) else { return }
+        configSession = sid
+        guard folder.path != ClaudeConfig.current.path else { return }
+        ClaudeConfig.current = folder
+        usageCache = nil
+        detailCache = nil
+    }
+
+    /// Whether the session asking for permission can be answered with Return or Esc.
+    private(set) var answersByKey = true
+
+    /// Whether another app runs this session behind its own window (line 8 of the hook's notes).
+    static func isWrapped(_ meta: [String]) -> Bool {
+        meta.count > 7 && ClaudeConfig.isWrapped(entrypoint: meta[7])
     }
 
     func startPreview(_ m: ClaudeMood, extras: PreviewExtras = PreviewExtras()) {

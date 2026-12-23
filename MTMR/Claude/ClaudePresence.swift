@@ -28,29 +28,40 @@ enum ClaudePresence {
     /// executable named "claude" (Homebrew, the Claude app's own copy), or Node running the npm package.
     static func cliRunning() -> Bool {
         if let pid = lastFound, isClaudeProcess(pid) { return true }   // still the same one: no need to look again
-        lastFound = nil
-        // One call lists every process with its short name; only likely names get a closer look.
+        lastFound = likelyPids().first(where: isClaudeProcess)
+        return lastFound != nil
+    }
+
+    /// One call lists every process with its short name; only likely names get a closer look.
+    private static func likelyPids() -> [pid_t] {
         var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_ALL, 0]
         var size = 0
-        guard sysctl(&mib, 4, nil, &size, nil, 0) == 0, size > 0 else { return false }
+        guard sysctl(&mib, 4, nil, &size, nil, 0) == 0, size > 0 else { return [] }
         let stride = MemoryLayout<kinfo_proc>.stride
         var procs = [kinfo_proc](repeating: kinfo_proc(), count: size / stride + 32)
         size = procs.count * stride
-        guard sysctl(&mib, 4, &procs, &size, nil, 0) == 0 else { return false }
+        guard sysctl(&mib, 4, &procs, &size, nil, 0) == 0 else { return [] }
         let me = getpid()
-        for p in procs.prefix(size / stride) {
+        return procs.prefix(size / stride).compactMap { p in
             let pid = p.kp_proc.p_pid
-            guard pid > 0, pid != me else { continue }
+            guard pid > 0, pid != me else { return nil }
             let name = withUnsafeBytes(of: p.kp_proc.p_comm) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
             // "claude", "node", or a version number (the native install's binary is named after its version)
             guard name == "claude" || name == "node" || (name.first?.isNumber == true && name.allSatisfy { $0.isNumber || $0 == "." })
-            else { continue }
-            if isClaudeProcess(pid) { lastFound = pid; return true }
+            else { return nil }
+            return pid
         }
-        return false
     }
 
     private static var lastFound: pid_t?
+
+    /// Stripe: the config folders (CLAUDE_CONFIG_DIR) that running Claude Code processes were given.
+    static func configFolders() -> Set<String> {
+        let key = "CLAUDE_CONFIG_DIR="
+        return Set(likelyPids().filter(isClaudeProcess).compactMap { pid in
+            environment(pid).first { $0.hasPrefix(key) }.map { String($0.dropFirst(key.count)) }
+        }.filter { $0.hasPrefix("/") })
+    }
 
     private static func isClaudeProcess(_ pid: pid_t) -> Bool {
         var buf = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))   // PROC_PIDPATHINFO_MAXSIZE
@@ -79,24 +90,31 @@ enum ClaudePresence {
         path.contains("/claude/versions/") || (path as NSString).lastPathComponent == "claude"
     }
 
-    /// A process's command-line arguments (KERN_PROCARGS2: argc, exec path, padding, then argv).
-    private static func arguments(_ pid: pid_t) -> [String] {
+    /// A process's command-line arguments.
+    private static func arguments(_ pid: pid_t) -> [String] { launch(pid).arguments }
+
+    /// The environment a process was started with ("KEY=value").
+    private static func environment(_ pid: pid_t) -> [String] { launch(pid).environment }
+
+    /// KERN_PROCARGS2: argc, exec path, padding, argv, then the environment up to an empty string.
+    private static func launch(_ pid: pid_t) -> (arguments: [String], environment: [String]) {
         var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
         var size = 0
-        guard sysctl(&mib, 3, nil, &size, nil, 0) == 0, size > 4 else { return [] }
+        guard sysctl(&mib, 3, nil, &size, nil, 0) == 0, size > 4 else { return ([], []) }
         var buf = [UInt8](repeating: 0, count: size)
-        guard sysctl(&mib, 3, &buf, &size, nil, 0) == 0, size > 4 else { return [] }
+        guard sysctl(&mib, 3, &buf, &size, nil, 0) == 0, size > 4 else { return ([], []) }
         let argc = Int(buf.withUnsafeBytes { $0.load(as: Int32.self) })
         var i = 4
         while i < size, buf[i] != 0 { i += 1 }   // the executable path
         while i < size, buf[i] == 0 { i += 1 }   // padding
         var out: [String] = []
-        while out.count < argc, i < size {
+        while i < size {
             let start = i
             while i < size, buf[i] != 0 { i += 1 }
+            if out.count >= argc, i == start { break }
             out.append(String(decoding: buf[start..<i], as: UTF8.self))
             i += 1
         }
-        return out
+        return (Array(out.prefix(argc)), Array(out.dropFirst(argc)))
     }
 }
