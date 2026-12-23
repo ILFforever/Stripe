@@ -40,8 +40,8 @@ enum CommandCatalog {
     private static let coreCount = 8
 
     /// Everything you can type after "/" in this session: built-ins, the project's commands and
-    /// skills (listed by the hook), yours in ~/.claude, then enabled plugins' skills.
-    static func load(desktop: Bool, projectCommands: [String]) -> [SlashCommand] {
+    /// skills (listed by the hook), yours in the session's config folder (~/.claude), then enabled plugins' skills.
+    static func load(desktop: Bool, projectCommands: [String], config claude: URL = ClaudeConfig.current) -> [SlashCommand] {
         var out: [SlashCommand] = []
         var seen = Set<String>()
         func add(_ name: String, _ kind: SlashCommand.Kind) {
@@ -54,7 +54,6 @@ enum CommandCatalog {
 
         core.forEach { add($0, .builtin) }
         projectCommands.forEach { add($0, .project) }
-        let claude = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude")
         markdownNames(in: claude.appendingPathComponent("commands")).forEach { add($0, .user) }
         skillNames(in: claude.appendingPathComponent("skills")).forEach { add($0, .user) }
         rest.forEach { add($0, .builtin) }
@@ -63,7 +62,7 @@ enum CommandCatalog {
             skillNames(in: dir.appendingPathComponent("skills"), nested: true).forEach { add("\(plugin):\($0)", .plugin) }
         }
         // Skills synced from claude.ai (docs, pdf, xlsx, deep-research...), invoked as anthropic-skills:<name>.
-        if let mine = syncedFolder(claude.appendingPathComponent("skills/synced")) {
+        if let mine = syncedFolder(claude, "skills/synced") {
             skillNames(in: mine).forEach { add("anthropic-skills:\($0)", .plugin) }
         }
         return out
@@ -91,15 +90,16 @@ enum CommandCatalog {
 
     /// claude.ai syncs plugins and skills per account into "<org>_<account>" folders. Only the logged-in
     /// account's folder counts, so after switching accounts you see that account's commands.
-    private static func syncedFolder(_ root: URL) -> URL? {
+    private static func syncedFolder(_ claude: URL, _ path: String) -> URL? {
+        let root = claude.appendingPathComponent(path)
         let folders = ((try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []).filter { !$0.hasPrefix(".") }
-        guard let account = ClaudeAccount.current() else { return nil }
+        guard let account = ClaudeAccount.current(in: claude) else { return nil }
         return folders.first { $0.hasSuffix("_\(account.uuid)") }.map { root.appendingPathComponent($0) }
     }
 
     /// Plugins synced from claude.ai for the logged-in account (each is a folder next to manifest.json).
     private static func syncedPlugins(_ claude: URL) -> [(String, URL)] {
-        guard let dir = syncedFolder(claude.appendingPathComponent("plugins/synced")) else { return [] }
+        guard let dir = syncedFolder(claude, "plugins/synced") else { return [] }
         var isDir: ObjCBool = false
         return ((try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []).sorted().compactMap { f in
             let u = dir.appendingPathComponent(f)

@@ -8,7 +8,8 @@
 //  read through /usr/bin/security like Claude Code does (so macOS doesn't ask),
 //  read only: Stripe never refreshes it (that would rotate the refresh token and
 //  could sign Claude Code out), so while it has expired Stripe waits for Claude
-//  Code to renew it.
+//  Code to renew it. Each config folder (see ClaudeConfig) has its own login, so
+//  answers are kept per folder.
 //
 //  The endpoint isn't documented and may change; then this returns nothing and
 //  the status line's snapshots are used instead (see AccountUsage.latest).
@@ -19,41 +20,56 @@ import Foundation
 enum ClaudeUsageAPI {
     private static let queue = DispatchQueue(label: "com.ilfforever.stripe.claudeUsage")
     private static let lock = NSLock()
-    private static var latest: AccountUsage?
-    private static var lastAttempt = Date.distantPast
-    private static var inFlight = false
-    /// Until when not to ask again (Keychain access denied, or the endpoint failing).
-    private static var backOffUntil = Date.distantPast
-    private static var token: (value: String, expires: Date)?
-    /// Why there's nothing, for Settings.
-    private(set) static var problem: String?
+
+    private struct Login {
+        var latest: AccountUsage?
+        var lastAttempt = Date.distantPast
+        var inFlight = false
+        /// Until when not to ask again (Keychain access denied, or the endpoint failing).
+        var backOffUntil = Date.distantPast
+        var token: (value: String, expires: Date)?
+        var problem: String?
+    }
+    private static var logins: [String: Login] = [:]   // by config folder
+
+    /// Why there's nothing, for the Stats page.
+    static var problem: String? {
+        let folder = ClaudeConfig.current
+        lock.lock(); defer { lock.unlock() }
+        return logins[folder.path]?.problem
+    }
 
     /// The last answer while it's recent; asks again (in the background) after a minute.
     static func usage(now: Date = Date()) -> AccountUsage? {
+        let folder = ClaudeConfig.current
         lock.lock(); defer { lock.unlock() }
-        if !inFlight, now.timeIntervalSince(lastAttempt) > 60, now > backOffUntil {
-            inFlight = true
-            lastAttempt = now
-            queue.async(execute: fetch)
+        var login = logins[folder.path] ?? Login()
+        if !login.inFlight, now.timeIntervalSince(login.lastAttempt) > 60, now > login.backOffUntil {
+            login.inFlight = true
+            login.lastAttempt = now
+            logins[folder.path] = login
+            queue.async { fetch(folder) }
         }
-        guard let u = latest, now.timeIntervalSince(u.at) < 15 * 60 else { return nil }
+        guard let u = login.latest, now.timeIntervalSince(u.at) < 15 * 60 else { return nil }
         return u
     }
 
-    private static func finish(_ usage: AccountUsage?, problem why: String?, backOff: TimeInterval = 0) {
+    private static func finish(_ folder: URL, _ usage: AccountUsage?, problem why: String?, backOff: TimeInterval = 0) {
         lock.lock(); defer { lock.unlock() }
-        if let usage = usage { latest = usage }
-        problem = why
-        inFlight = false
-        if backOff > 0 { backOffUntil = Date().addingTimeInterval(backOff) }
+        var login = logins[folder.path] ?? Login()
+        if let usage = usage { login.latest = usage }
+        login.problem = why
+        login.inFlight = false
+        if backOff > 0 { login.backOffUntil = Date().addingTimeInterval(backOff) }
+        logins[folder.path] = login
     }
 
-    private static func fetch() {
+    private static func fetch(_ folder: URL) {
         let access: String
-        switch accessToken() {
+        switch accessToken(folder) {
         case let .success(t): access = t
         case let .failure(why, backOff):
-            finish(nil, problem: why, backOff: backOff)
+            finish(folder, nil, problem: why, backOff: backOff)
             return
         }
         var request = URLRequest(url: URL(string: "https://api.anthropic.com/api/oauth/usage")!)
@@ -65,9 +81,9 @@ enum ClaudeUsageAPI {
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             guard status == 200, let data = data,
                   let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-                if status == 401 { lock.lock(); token = nil; lock.unlock() }
+                if status == 401 { lock.lock(); logins[folder.path]?.token = nil; lock.unlock() }
                 // Not answering as expected: try again in a while rather than every minute.
-                finish(nil, problem: status == 0 ? "Couldn't reach Anthropic" : "Anthropic answered \(status)",
+                finish(folder, nil, problem: status == 0 ? "Couldn't reach Anthropic" : "Anthropic answered \(status)",
                        backOff: status == 401 ? 60 : 15 * 60)
                 return
             }
@@ -79,7 +95,7 @@ enum ClaudeUsageAPI {
             }
             if let (used, reset) = window("five_hour") { u.fiveHour = used; u.fiveReset = reset }
             if let (used, reset) = window("seven_day") { u.week = used; u.weekReset = reset }
-            finish(u.fiveHour == nil && u.week == nil ? nil : u,
+            finish(folder, u.fiveHour == nil && u.week == nil ? nil : u,
                    problem: u.fiveHour == nil && u.week == nil ? "No plan limits on this account" : nil)
         }.resume()
     }
@@ -87,16 +103,16 @@ enum ClaudeUsageAPI {
     private enum TokenResult { case success(String), failure(String, TimeInterval) }
 
     /// Claude Code's access token, read once and kept until it expires.
-    private static func accessToken() -> TokenResult {
+    private static func accessToken(_ folder: URL) -> TokenResult {
         lock.lock()
-        if let t = token, t.expires > Date().addingTimeInterval(60) { lock.unlock(); return .success(t.value) }
+        if let t = logins[folder.path]?.token, t.expires > Date().addingTimeInterval(60) { lock.unlock(); return .success(t.value) }
         lock.unlock()
         // Read through /usr/bin/security, as Claude Code itself does: the item trusts that
         // tool, and Claude Code re-creates the item whenever it renews its login, which would
         // drop Stripe from the item's list and ask for your password again each time.
         let task = Process()
         task.executableURL = URL(fileURLWithPath: "/usr/bin/security")
-        task.arguments = ["find-generic-password", "-s", "Claude Code-credentials", "-w"]
+        task.arguments = ["find-generic-password", "-s", ClaudeConfig.keychainService(folder), "-w"]
         let out = Pipe()
         task.standardOutput = out
         task.standardError = FileHandle.nullDevice
@@ -118,7 +134,7 @@ enum ClaudeUsageAPI {
         guard expires > Date().addingTimeInterval(60) else {
             return .failure("Claude Code's login has expired; it renews it next time it runs", 5 * 60)
         }
-        lock.lock(); token = (access, expires); lock.unlock()
+        lock.lock(); logins[folder.path]?.token = (access, expires); lock.unlock()
         return .success(access)
     }
 

@@ -12,31 +12,23 @@ import Cocoa
 
 // MARK: - The logged-in Claude account
 
-/// Who is logged in to Claude Code, read from ~/.claude.json (re-read only when that file changes).
+/// Who is logged in to Claude Code, read from .claude.json (re-read only when that file changes).
 /// Logging out and in with another account changes it, and the Touch Bar follows.
 struct ClaudeAccount: Equatable {
     var uuid: String, name: String, plan: String
     /// Stripe: the organization Claude Code bills to, to match the Claude app's usage samples against.
     var org = ""
 
-    static var configURL: URL {
-        let home = FileManager.default.homeDirectoryForCurrentUser
-        if let dir = ProcessInfo.processInfo.environment["CLAUDE_CONFIG_DIR"] {
-            let u = URL(fileURLWithPath: dir).appendingPathComponent(".claude.json")
-            if FileManager.default.fileExists(atPath: u.path) { return u }
-        }
-        return home.appendingPathComponent(".claude.json")
-    }
-
-    private static var cache: (stamp: Date?, account: ClaudeAccount?) = (nil, nil)
+    private static var cache: [String: (stamp: Date, account: ClaudeAccount?)] = [:]   // by file
     private static let lock = NSLock()
 
     /// nil when logged out (or Claude Code has never logged in).
-    static func current() -> ClaudeAccount? {
+    /// Stripe: each config folder has its own login; the shown session's unless told otherwise.
+    static func current(in folder: URL = ClaudeConfig.current) -> ClaudeAccount? {
         lock.lock(); defer { lock.unlock() }
-        let url = configURL
+        let url = ClaudeConfig.accountFile(folder)
         let stamp = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
-        if let c = cache.stamp, c == stamp { return cache.account }
+        if let c = cache[url.path], c.stamp == stamp { return c.account }
         var a: ClaudeAccount?
         if let data = try? Data(contentsOf: url),
            let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -49,7 +41,7 @@ struct ClaudeAccount: Equatable {
                 : type.contains("team") ? "Team" : type.contains("enterprise") ? "Enterprise" : ""
             a = ClaudeAccount(uuid: uuid, name: name, plan: plan, org: acct["organizationUuid"] as? String ?? "")
         }
-        cache = (stamp, a)
+        cache[url.path] = stamp.map { ($0, a) }
         return a
     }
 
@@ -178,9 +170,12 @@ final class TodayStats {
             startISO = iso.string(from: start)   // transcripts use the same UTC format, so strings compare in time order
             files = [:]; replies = [:]; prompts = []; sessionIds = []
         }
-        let root = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/projects")
+        // Stripe: every config folder's (which may share one projects folder).
+        let roots = ClaudeConfig.unique(ClaudeConfig.folders().map { $0.appendingPathComponent("projects") })
         let keys: [URLResourceKey] = [.contentModificationDateKey, .isRegularFileKey]
-        if let walk = FileManager.default.enumerator(at: root, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles]) {
+        for root in roots {
+            guard let walk = FileManager.default.enumerator(at: root.resolvingSymlinksInPath(), includingPropertiesForKeys: keys,
+                                                            options: [.skipsHiddenFiles]) else { continue }
             for case let url as URL in walk where url.pathExtension == "jsonl" {
                 guard let v = try? url.resourceValues(forKeys: Set(keys)), v.isRegularFile == true,
                       let m = v.contentModificationDate, m >= start else { continue }

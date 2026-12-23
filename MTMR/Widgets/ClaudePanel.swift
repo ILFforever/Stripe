@@ -12,7 +12,8 @@
 //
 //  Status: the mascot and what Claude is doing (tap it to jump to the session),
 //  with Yes / No while Claude asks for permission (they bring the session to
-//  the front and press Return or Esc). Commands (/): every slash command; a tap
+//  the front and press Return or Esc), or Open where only a click there answers
+//  (apps that wrap Claude Code, such as T3 Code). Commands (/): every slash command; a tap
 //  types it into the app running Claude. Stats: account, plan usage (5 hours,
 //  week), context, and today's totals, as tiles that drop out right to left
 //  when there's no room.
@@ -37,6 +38,7 @@ final class ClaudePanel: NSObject, NSTouchBarDelegate {
 
     private var statusView: ClaudeStatusView?
     private var answers: NSView?
+    private var openButton: NSView?
     private var commandsPage: ClaudeCommandsPage?
     private var statsView: ClaudeStatsTilesView?
     private var nav: PanelSegments?
@@ -66,6 +68,11 @@ final class ClaudePanel: NSObject, NSTouchBarDelegate {
         let answers = NSStackView(views: [yes, no])
         answers.spacing = 6
         self.answers = answers
+        let openButton = PanelActionButton(symbol: "arrow.up.forward.app", title: "Open", tint: NSColor(srgbRed: 0.19, green: 0.55, blue: 0.29, alpha: 1)) {
+            guard let sid = model.waitingSessionId else { return }
+            model.activate(sessionId: sid)
+        }
+        self.openButton = openButton
 
         let commands = ClaudeCommandsPage(frame: .zero)
         commands.wantsLayer = true
@@ -78,7 +85,7 @@ final class ClaudePanel: NSObject, NSTouchBarDelegate {
         let pages = NSView()
         pages.setContentHuggingPriority(.init(1), for: .horizontal)
         pages.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let statusRow = NSStackView(views: [status, answers])
+        let statusRow = NSStackView(views: [status, answers, openButton])
         statusRow.spacing = 6
         // Like the Battery panel's stretching tile: the bar widens a view only if
         // it (and everything pinned inside it) hugs almost not at all.
@@ -139,6 +146,7 @@ final class ClaudePanel: NSObject, NSTouchBarDelegate {
         view = nil
         statusView = nil
         answers = nil
+        openButton = nil
         commandsPage = nil
         statsView = nil
         nav = nil
@@ -151,7 +159,9 @@ final class ClaudePanel: NSObject, NSTouchBarDelegate {
             return
         }
         switch page {
-        case .status: statusView?.needsDisplay = true
+        case .status:
+            statusView?.needsDisplay = true
+            refresh() // another session may be the one asking now
         case .stats:
             today.refresh(ifOlderThan: 15)
             statsView?.needsDisplay = true
@@ -160,7 +170,13 @@ final class ClaudePanel: NSObject, NSTouchBarDelegate {
     }
 
     private func refresh() {
-        answers?.isHidden = ClaudeStatusModel.shared.mood != .waiting
+        let model = ClaudeStatusModel.shared
+        let waiting = model.mood == .waiting
+        let byKey = !waiting || model.answersByKey
+        // Only when they change: setting them lays the row out again.
+        for (view, hidden) in [(answers, !waiting || !byKey), (openButton, !waiting || byKey)] where view?.isHidden != hidden {
+            view?.isHidden = hidden
+        }
     }
 
     private func moodChanged() {
@@ -202,10 +218,12 @@ final class ClaudePanel: NSObject, NSTouchBarDelegate {
         let target = ClaudeStatusModel.shared.commandTarget()
         let desktop = target.app?.bundleIdentifier == CommandCatalog.desktopBundleId
             || (target.meta.count > 2 && target.meta[2] == CommandCatalog.desktopBundleId)
-            // No terminal in the VS Code panel or the Claude app: leave out terminal-only commands.
+            // No terminal in the VS Code panel, the Claude app or a wrapper: leave out terminal-only commands.
             || (target.meta.count > 7 && ["claude-vscode", "claude-desktop"].contains(target.meta[7]))
+            || ClaudeStatusModel.isWrapped(target.meta)
         let project = target.meta.count > 6 ? target.meta[6].split(separator: " ").map(String.init) : []
-        commandsPage?.setCommands(CommandCatalog.load(desktop: desktop, projectCommands: project))
+        let config = target.meta.first.flatMap(ClaudeConfig.folder(ofTranscript:)) ?? ClaudeConfig.current
+        commandsPage?.setCommands(CommandCatalog.load(desktop: desktop, projectCommands: project, config: config))
     }
 
     /// Types "/name" into the app running Claude (bringing it forward first), and Return if that's on.
@@ -245,7 +263,8 @@ final class ClaudePanel: NSObject, NSTouchBarDelegate {
     private func answer(approve: Bool) {
         guard KeyTyper.allowed else { KeyTyper.requestAccess(); return }
         let model = ClaudeStatusModel.shared
-        guard let sid = model.waitingSessionId else { return }
+        // Another session may have asked since the buttons were drawn.
+        guard model.answersByKey, let sid = model.waitingSessionId else { return }
         model.activate(sessionId: sid)
         let target = model.hostApp(sessionId: sid)
         func attempt(_ n: Int) {
@@ -384,7 +403,7 @@ final class ClaudeStatsTilesView: NSView {
             out.append(Tile(caption: caption, value: "", detail: "open Settings › Usage in the Claude app", dim: true))
         } else if let why = ClaudeUsageAPI.problem {
             out.append(Tile(caption: "PLAN USAGE", value: "", detail: why, dim: true))
-        } else if case .installed = ClaudeHooks.state {
+        } else if case .installed = ClaudeHooks.state(of: ClaudeConfig.current) {
             out.append(Tile(caption: "PLAN USAGE", value: "", detail: "after Claude's next reply", dim: true))
         } else {
             out.append(Tile(caption: "PLAN USAGE", value: "", detail: "connect Claude Code in Settings", dim: true))
