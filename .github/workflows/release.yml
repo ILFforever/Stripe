@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   release: # one job: Mac runners are scarce
-    runs-on: macos-latest
+    runs-on: macos-26-intel # GitHub is often out of Apple silicon Macs
     timeout-minutes: 45
     env:
       GH_TOKEN: ${{ github.token }}

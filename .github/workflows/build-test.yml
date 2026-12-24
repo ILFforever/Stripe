@@ -14,11 +14,7 @@ concurrency:
 
 jobs:
   test-and-build: # one job: Mac runners are scarce
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-15, macos-26-intel]
-    runs-on: ${{ matrix.os }}
+    runs-on: macos-26-intel # GitHub is often out of Apple silicon Macs
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
@@ -27,5 +23,5 @@ jobs:
       - run: build-support/make-dmg.sh build/Stripe.dmg
       - uses: actions/upload-artifact@v5
         with:
-          name: Stripe-${{ matrix.os }}
+          name: Stripe
           path: build/Stripe.dmg
