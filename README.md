@@ -53,6 +53,7 @@ Stripe reloads the bar as soon as the file changes.
 ![The Battery page (charge, last 12 hours, charger wattage, time since plugged in, top apps by power) and the Performance page (CPU cores, a 2-minute CPU and GPU graph, GPU, memory pressure and top apps), both on the Aurora background](Resources/screenshots/pages.png)
 
 - **Battery.** Hold the battery item to open a page with charge and time to full, a 12-hour history, charger wattage, time since you plugged in, and which apps are using the most power.
+- **Network.** Hold the network item to open a page with Wi-Fi signal, a 10-minute graph of your speeds, download and upload, data used today, and the apps using the most. Ping and link speed are there to turn on. Offline, it counts how long and has a button to restart Wi-Fi.
 - **CPU and GPU.** Live readouts on the bar. Tap one for a page with per-core load, a two-minute graph, GPU usage, memory pressure and the busiest apps, or hold it to open Activity Monitor. You pick which tiles show.
 - **Claude Code.** Claude's mascot on the bar, animated by what Claude is doing, with what it's working on and for how long. Tap it for a page with ✓ Yes / ✕ No when Claude asks for permission, every slash command one tap away, and your plan usage, context and today's tokens. Ported from [Claude Buddy](https://github.com/SyedAliAsghar-512/claude-buddy).
 - **Network speed**, **now playing**, **weather**, **calendar**, **pomodoro** and the rest of MTMR's widgets are all still here.
@@ -521,7 +522,8 @@ See [ITEMS.md](ITEMS.md) for toggle feel and slider detents.
 {
   "type": "network",
   "flip": true,
-  "units": "dynamic" // or B/s, KB/s, MB/s, GB/s
+  "units": "dynamic", // or B/s, KB/s, MB/s, GB/s
+  "holdOpens": "details" // hold opens the network page; or "settings", "nothing"
 },
 ```
 

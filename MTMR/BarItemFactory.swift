@@ -64,7 +64,7 @@ extension ItemType {
             return "com.toxblh.mtmr.dnd."
         case .pomodoro:
             return PomodoroBarItem.identifier
-        case .network(flip: _):
+        case .network:
             return NetworkBarItem.identifier
         case .darkMode:
             return DarkModeBarItem.identifier
@@ -222,8 +222,10 @@ struct BarItemFactory {
             barItem = ClaudeBarItem(identifier: identifier, options: options)
         case let .pomodoro(workTime: workTime, restTime: restTime, design: design):
             barItem = PomodoroBarItem(identifier: identifier, workTime: workTime, restTime: restTime, design: design)
-        case let .network(flip: flip, units: units):
-            barItem = NetworkBarItem(identifier: identifier, flip: flip, units: units)
+        case var .network(options):
+            // The page's back chevron defaults to the item's side of the bar.
+            if options.panel.closeSide == nil { options.panel.closeSide = item.align == .left ? .left : .right }
+            barItem = NetworkBarItem(identifier: identifier, options: options)
         case .darkMode:
             barItem = DarkModeBarItem(identifier: identifier)
         case let .swipe(direction: direction, fingers: fingers, minOffset: minOffset, sourceApple: sourceApple, sourceBash: sourceBash):
