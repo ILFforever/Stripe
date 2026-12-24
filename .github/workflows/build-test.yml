@@ -1,25 +1,33 @@
-name: Build-and-test
+name: Build and test
 
-on: [push, pull_request]
+on:
+  push:
+    branches-ignore: [master] # Release tests and builds those
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:
-    runs-on: macOS-latest
-
+    runs-on: macos-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-
-      - name: Run tests
-        run: make test
+      - run: make test
 
   build:
-    runs-on: macOS-latest
-
+    runs-on: macos-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-
-      - name: Build (universal binary)
-        run: make universal
-
-      - name: Verify universal binary
-        run: lipo -info build/Stripe.app/Contents/MacOS/Stripe
+      - run: make universal
+      - run: build-support/make-dmg.sh build/Stripe.dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Stripe
+          path: build/Stripe.dmg

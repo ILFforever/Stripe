@@ -1,0 +1,60 @@
+# A tag like v0.2.0 publishes that version. Every push to master replaces the
+# "Latest build" pre-release. Both only after the tests pass.
+name: Release
+
+on:
+  push:
+    branches: [master]
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type == 'branch' }}
+
+jobs:
+  test:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: make test
+
+  release:
+    needs: test
+    runs-on: macos-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set the version
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${GITHUB_REF_NAME#v}" MTMR/Info.plist
+          fi
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $GITHUB_RUN_NUMBER" MTMR/Info.plist
+
+      - run: make universal
+
+      - run: build-support/make-dmg.sh build/Stripe.dmg
+
+      - name: Publish the version
+        if: github.ref_type == 'tag'
+        run: |
+          { cat build-support/release-notes.md; echo; } > notes.md
+          gh release create "$GITHUB_REF_NAME" build/Stripe.dmg --verify-tag \
+            --title "Stripe ${GITHUB_REF_NAME#v}" --notes-file notes.md --generate-notes
+
+      - name: Replace the latest build
+        if: github.ref_type == 'branch'
+        run: |
+          { echo "Built from ${GITHUB_SHA::7}, the newest code on master. It may be unfinished; for a tested version, pick a numbered release."
+            echo; cat build-support/release-notes.md; } > notes.md
+          gh release delete latest-build --cleanup-tag --yes || true
+          gh release create latest-build build/Stripe.dmg --target "$GITHUB_SHA" --prerelease \
+            --title "Latest build" --notes-file notes.md
