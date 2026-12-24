@@ -14,7 +14,11 @@ concurrency:
 
 jobs:
   test-and-build: # one job: Mac runners are scarce
-    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15, macos-26-intel, macos-15-intel]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
@@ -23,5 +27,5 @@ jobs:
       - run: build-support/make-dmg.sh build/Stripe.dmg
       - uses: actions/upload-artifact@v5
         with:
-          name: Stripe
+          name: Stripe-${{ matrix.os }}
           path: build/Stripe.dmg
