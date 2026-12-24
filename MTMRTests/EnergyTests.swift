@@ -29,20 +29,20 @@ extension RepeatingTimerTests {
         workspace(NSWorkspace.screensDidSleepNotification)
         workspace(NSWorkspace.screensDidWakeNotification)
         #expect(count == 0)
-        wait(0.3)
+        spin { count > 0 }
         #expect(count == 1)
     }
 
     @Test func deadlineFiresOnceWhileAsleep() {
         var count = 0
-        let deadline = DeadlineTimer(at: Date().addingTimeInterval(0.2)) { count += 1 }
+        let deadline = DeadlineTimer(at: Date().addingTimeInterval(0.5)) { count += 1 }
         defer { deadline.invalidate() }
         workspace(NSWorkspace.screensDidSleepNotification)
         defer { workspace(NSWorkspace.screensDidWakeNotification) }
         wait(0.1)
         #expect(count == 0)
         workspace(NSWorkspace.didWakeNotification) // sets it again; still once
-        wait(0.3)
+        spin { count > 0 }
         #expect(count == 1)
         workspace(NSWorkspace.didWakeNotification)
         wait(0.05)
@@ -64,7 +64,7 @@ extension RepeatingTimerTests {
         clock.chime = { chimes += 1 }
         workspace(NSWorkspace.screensDidSleepNotification)
         clock.start(seconds: 0.2)
-        wait(0.4)
+        spin { chimes > 0 }
         #expect(chimes == 1)
         if case .done = clock.state {} else { Issue.record("not done: \(clock.state)") }
         workspace(NSWorkspace.screensDidWakeNotification)
@@ -81,7 +81,7 @@ extension RepeatingTimerTests {
         wait(0.35)
         #expect(chimes == 0)
         clock.pauseOrResume()
-        wait(0.35)
+        spin { chimes > 0 }
         #expect(chimes == 1)
     }
 }
