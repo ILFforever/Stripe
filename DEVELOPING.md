@@ -30,6 +30,18 @@ release scripts) was removed: it listed 40 of the 100 sources, still linked
 Sparkle, and couldn't be updated or checked without Xcode. CI runs `make test` and
 `make universal`.
 
+### Releases
+
+GitHub Actions tests and builds every push (`.github/workflows`). A push to master
+replaces the "Latest build" pre-release. To publish a version, push a tag; it sets the
+app's version number too:
+
+```sh
+git tag v0.2.0 && git push origin v0.2.0
+```
+
+`build-support/release-notes.md` is the install text on every release.
+
 ### Tests
 
 `make test` compiles the app's sources (all but `main.swift`) with `MTMRTests/*.swift`

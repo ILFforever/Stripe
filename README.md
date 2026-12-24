@@ -97,7 +97,9 @@ The full rules for every item, its states and which settings apply are in [ITEMS
 
 ## Installation
 
-Stripe is in alpha and there are no prebuilt releases yet, so build from source (details in [DEVELOPING.md](DEVELOPING.md)):
+Stripe is in alpha. Download `Stripe.dmg` from [Releases](https://github.com/ILFforever/Stripe/releases) and drag Stripe to Applications: a numbered version, or **Latest build** for the newest code. It isn't notarized by Apple, so the first time macOS blocks it: open it once, then choose **Open Anyway** in **System Settings → Privacy & Security**.
+
+Or build it yourself (details in [DEVELOPING.md](DEVELOPING.md)), which also keeps Accessibility access across updates:
 
 ```sh
 xcode-select --install                   # Command Line Tools, if you don't have them
