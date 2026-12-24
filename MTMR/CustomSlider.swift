@@ -6,7 +6,7 @@
 //  Copyright © 2018 Anton Palgunov. All rights reserved.
 //
 
-import Foundation
+import AppKit
 
 class CustomSliderCell: NSSliderCell {
     var knobImage: NSImage!
@@ -138,6 +138,41 @@ extension NSSlider {
 
 class CustomSlider: NSSlider {
     var currentValue: CGFloat = 0
+
+    /// How long after the user's last movement the system's values wait: they
+    /// lag behind a drag, and would pull the knob back from under the finger.
+    static let userHold: TimeInterval = 1
+    private var lastUserMove = -TimeInterval.infinity
+    /// The newest system value to arrive while the user was moving the slider.
+    private var heldValue: Float?
+
+    /// The user moved the slider (called for them by its own drags).
+    func userMoved() {
+        lastUserMove = ProcessInfo.processInfo.systemUptime
+    }
+
+    /// Continuous sliders send their action for each movement of a finger, and only then.
+    override func sendAction(_ action: Selector?, to target: Any?) -> Bool {
+        userMoved()
+        return super.sendAction(action, to: target)
+    }
+
+    /// Shows a level read from the system: now, or once the user has let go for a moment.
+    func showSystemValue(_ value: Float) {
+        let wait = lastUserMove + CustomSlider.userHold - ProcessInfo.processInfo.systemUptime
+        guard wait > 0 else {
+            if floatValue != value { floatValue = value }
+            return
+        }
+        let waiting = heldValue != nil
+        heldValue = value
+        guard !waiting else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
+            guard let self = self, let value = self.heldValue else { return }
+            self.heldValue = nil
+            self.showSystemValue(value)
+        }
+    }
 
     override func setNeedsDisplay(_ invalidRect: NSRect) {
         super.setNeedsDisplay(invalidRect)

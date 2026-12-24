@@ -42,6 +42,7 @@ private func button(_ json: String) throws -> CustomButtonTouchBarItem {
         (#"{ "type": "mute" }"#, "com.ilfforever.stripe.mute."),
         (#"{ "type": "play" }"#, "com.ilfforever.stripe.playPause."),
         (#"{ "type": "brightness" }"#, "com.toxblh.mtmr.brightness"),
+        (#"{ "type": "keyboardBrightness" }"#, "com.toxblh.mtmr.keyboardBrightness"),
         (#"{ "type": "weather" }"#, "com.toxblh.mtmr.weather"),
         (#"{ "type": "yandexWeather" }"#, "com.toxblh.mtmr.yandexWeather"),
         (#"{ "type": "currency" }"#, "com.toxblh.mtmr.currency"),

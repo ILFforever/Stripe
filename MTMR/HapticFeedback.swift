@@ -60,8 +60,7 @@ class HapticFeedback {
         // (on Apple silicon MacBook Pros, the trackpad), then fall back to the
         // known IDs, which only cover 2016–2020 models.
         for deviceID in HapticFeedback.actuatedDeviceIDs() + possibleDeviceIDs {
-            let actuatorRef = MTActuatorCreateFromDeviceID(deviceID).takeRetainedValue()
-            if actuatorRef != nil {
+            if let actuatorRef = MTActuatorCreateFromDeviceID(deviceID)?.takeRetainedValue() {
                 self.actuatorRef = actuatorRef
                 return
             }

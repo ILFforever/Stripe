@@ -84,7 +84,7 @@ The Touch Bar has no feedback of its own, so Stripe plays it through the trackpa
 
 - **Per item:** buzz on press, release, both or neither, at Light, Medium or Strong, as a single, double or triple tap. **Try it** plays it on the trackpad right there in Settings.
 - **Toggles you can feel.** A tap that turns something on feels different from one that turns it off.
-- **Detents on sliders.** Volume and brightness tick as you drag, with a firmer stop at each end.
+- **Detents on sliders.** Volume, brightness and keyboard light tick as you drag, with a firmer stop at each end.
 - **Hold to repeat.** Hold a brightness or volume key and it keeps stepping by the amount you choose, with the system overlay up and a buzz that builds as you go up and fades as you go down.
 
 ## Also new
@@ -216,7 +216,7 @@ Press and hold the battery item to open its page across the bar (`"holdOpens": "
 - music (tap for pause, longTap for next)
 - dock (half-long click to open app, full-long click to kill app)
 - nightShift
-- dnd (Do Not Disturb; runs a shortcut named "Stripe Do Not Disturb" that you make once in Shortcuts: Set Focus › Do Not Disturb › Toggle)
+- dnd (Do Not Disturb; needs the Accessibility permission. Without it, runs a shortcut named "Stripe Do Not Disturb" if you make one in Shortcuts: Set Focus › Do Not Disturb › Toggle)
 - darkMode
 - pomodoro
 - network
@@ -275,6 +275,7 @@ You may create as many `swipe` objects in the preset as you want.
 ## Built-in slider types:
 
 - brightness
+- keyboardBrightness
 - volume
 
 ### You can also make custom buttons using these types

@@ -18,7 +18,7 @@ class VolumeViewController: SliderBarItem, TearDownable {
 
     override var level: Float {
         get { VolumeViewController.getInputGain() }
-        set { _ = VolumeViewController.setInputGain(newValue) }
+        set { VolumeViewController.writer.set(newValue) }
     }
 
     init(identifier: NSTouchBarItem.Identifier, image: NSImage? = nil) {
@@ -44,6 +44,10 @@ class VolumeViewController: SliderBarItem, TearDownable {
 
     // MARK: The output's level
 
+    /// For sliders: setting the volume and mute takes long enough (tens of
+    /// milliseconds on an M1) to make a drag stutter on the main thread.
+    static let writer = LatestValueWriter(label: "com.ilfforever.stripe.volume") { _ = setInputGain($0) }
+
     private static func address(_ selector: AudioObjectPropertySelector) -> AudioObjectPropertyAddress {
         AudioOutputs.address(selector, scope: kAudioDevicePropertyScopeOutput)
     }
@@ -62,7 +66,12 @@ class VolumeViewController: SliderBarItem, TearDownable {
         let device = AudioOutputs.currentID
         var muted: UInt32 = volume == 0 ? 1 : 0
         var mute = address(kAudioDevicePropertyMute)
-        AudioObjectSetPropertyData(device, &mute, 0, nil, UInt32(MemoryLayout<UInt32>.size), &muted)
+        // Only written when it changes: it's as slow as the volume itself.
+        var wasMuted: UInt32 = 0
+        var size = UInt32(MemoryLayout<UInt32>.size)
+        if AudioObjectGetPropertyData(device, &mute, 0, nil, &size, &wasMuted) != noErr || wasMuted != muted {
+            AudioObjectSetPropertyData(device, &mute, 0, nil, UInt32(MemoryLayout<UInt32>.size), &muted)
+        }
 
         var level = volume
         var property = address(kAudioHardwareServiceDeviceProperty_VirtualMainVolume)

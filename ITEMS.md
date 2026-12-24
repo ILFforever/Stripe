@@ -28,7 +28,7 @@ below apply.
 | **Button** | `staticButton`, `shellScriptTitledButton`, `appleScriptTitledButton`, `shortcut`; keys (`escape`, `delete`, `brightnessUp`/`Down`, `illuminationUp`/`Down`, `previous`, `next`, `volumeUp`/`Down`, `sleep`, `displaySleep`, `close`, `exitTouchbar`, `windowSnap`); readouts (`timeButton`, `cpu`, `gpu`, `performance` (CPU + GPU stacked), `disk`, `temperature`, `network`, `battery`, `weather`, `yandexWeather`, `currency`, `inputsource`, `music`, `claude`, `audioOutput`, `clipboard`, `bluetooth`) | A key you tap. Everything drawn as a single key is a button underneath, including the widgets. |
 | **Toggle** | `dnd`, `nightShift`, `darkMode`, `mute`, `pomodoro`, `play`, `caffeinate`, `timer` | A button that knows its own on/off state. |
 | **Popover** | `popover` | A button that expands into its `items` across the bar (e.g. a volume slider). Press and hold can slide its first slider without opening it. |
-| **Slider** | `volume`, `brightness` | A draggable level, with icons at the ends. |
+| **Slider** | `volume`, `brightness`, `keyboardBrightness` | A draggable level, with icons at the ends. |
 | **Folder** | `group` | A key that opens its `items` as a sub-bar; a `close` item inside returns. |
 | **Group** | `cluster` | Several items side by side on one shared background, always on the bar. |
 | **Cards** | `cards` | A slot of `cards` (each a row of items) on one shared background; swiping slides to the next card, wrapping round. |

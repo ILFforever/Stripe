@@ -46,7 +46,7 @@ final class AudioOutputBarItem: CustomButtonTouchBarItem, TearDownable {
     private var watcher: AudioOutputs.Watcher?
     private var volumeWatcher: AudioOutputs.VolumeWatcher?
     /// The open panel's slider, kept in step with the volume.
-    private weak var panelSlider: NSSlider?
+    private weak var panelSlider: CustomSlider?
 
     init(identifier: NSTouchBarItem.Identifier, tap: TapAction, showName: Bool, design: Design = .today, closeSide: Align) {
         self.showName = showName
@@ -100,8 +100,8 @@ final class AudioOutputBarItem: CustomButtonTouchBarItem, TearDownable {
     private func volumeChanged() {
         let level = VolumeViewController.getInputGain()
         attributedTitle = AudioOutputBarItem.meterTitle(CGFloat(level))
-        // A drag's own changes come back equal, so only outside changes (the volume keys) move it.
-        if let slider = panelSlider, abs(slider.floatValue - level * 100) > 0.5 { slider.floatValue = level * 100 }
+        // Outside changes (the volume keys) move it; a drag's own wait until it's over.
+        panelSlider?.showSystemValue(level * 100)
     }
 
     /// A short level meter as the key's title, after the icon.
@@ -191,7 +191,7 @@ final class AudioOutputBarItem: CustomButtonTouchBarItem, TearDownable {
 
     @objc private func sliderMoved(_ sender: NSSlider) {
         // As the volume slider does: 0 mutes, anything else unmutes.
-        _ = VolumeViewController.setInputGain(sender.floatValue / 100)
+        VolumeViewController.writer.set(sender.floatValue / 100)
     }
 }
 
