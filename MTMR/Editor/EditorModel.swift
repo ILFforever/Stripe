@@ -700,12 +700,12 @@ struct ItemTypeInfo {
     var isVisibleOnBar: Bool { type != "swipe" }
     /// Buttons (and popovers, which are buttons) take the full set of styling options.
     /// Buttons (popovers and folders are buttons too). Dock and Up Next are scrolling strips.
-    var supportsButtonStyling: Bool { !["cluster", "cards", "card", "volume", "brightness", "swipe", "dock", "upnext"].contains(type) }
+    var supportsButtonStyling: Bool { !["cluster", "cards", "card", "volume", "brightness", "keyboardBrightness", "swipe", "dock", "upnext"].contains(type) }
     /// Clusters take a background and shape for the key their items share.
     var supportsBackground: Bool { supportsButtonStyling || ["cluster", "cards", "card"].contains(type) }
     /// The battery draws its own picture, whatever icon it's given.
     var supportsIcon: Bool { supportsButtonStyling && type != "battery" }
-    var supportsActions: Bool { !isContainer && !["volume", "brightness", "swipe", "dock", "upnext"].contains(type) }
+    var supportsActions: Bool { !isContainer && !["volume", "brightness", "keyboardBrightness", "swipe", "dock", "upnext"].contains(type) }
     /// The built-in designs the Style tab offers for this type, and the preset
     /// key that picks one. MTMR's classic look is one of them where it differs.
     var designs: (key: String, fallback: String, options: [(id: String, name: String, help: String)])? {
@@ -753,7 +753,7 @@ struct ItemTypeInfo {
         case "battery": return "Text, like ⚡️64%, with time remaining"
         case "play": return "A static play/pause icon"
         case "mute": return "A static mute icon"
-        case "volume", "brightness": return "Plain slider, no panel or end icons"
+        case "volume", "brightness", "keyboardBrightness": return "Plain slider, no panel or end icons"
         case "escape": return "Regular-weight “esc”"
         case "delete": return "“del” as text"
         case "brightnessDown", "brightnessUp", "illuminationDown", "illuminationUp":
@@ -771,8 +771,8 @@ struct ItemTypeInfo {
 
     /// Brightness and volume keys, which keep stepping while held.
     var repeatsWhileHeld: Bool { ["brightnessUp", "brightnessDown", "volumeUp", "volumeDown"].contains(type) }
-    /// Volume and brightness sliders, which tick as they're dragged.
-    var isSlider: Bool { type == "volume" || type == "brightness" }
+    /// Volume, brightness and keyboard light sliders, which tick as they're dragged.
+    var isSlider: Bool { ["volume", "brightness", "keyboardBrightness"].contains(type) }
     /// What "active" means for items that know their own on/off state.
     var builtInActiveState: String? {
         switch type {
@@ -1008,6 +1008,8 @@ enum ItemCatalog {
         // Sliders
         simple("volume", "Volume Slider", "slider.horizontal.3", "Sliders", defaults: ["width": .number(240)]),
         ItemTypeInfo(type: "brightness", name: "Brightness Slider", symbol: "sun.max.fill", category: "Sliders", defaults: ["width": .number(240)],
+                     fields: [FieldSpec(path: "refreshInterval", label: "Refresh every (s)", kind: .number(placeholder: "0.5"))]),
+        ItemTypeInfo(type: "keyboardBrightness", name: "Keyboard Light Slider", symbol: "light.max", category: "Sliders", defaults: ["width": .number(240)],
                      fields: [FieldSpec(path: "refreshInterval", label: "Refresh every (s)", kind: .number(placeholder: "0.5"))]),
 
         // Containers

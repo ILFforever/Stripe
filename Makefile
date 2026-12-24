@@ -36,7 +36,7 @@ HELPER      := $(BUILD)/NowPlayingHelper.dylib
 FW_FLAGS    := -F build-support/Frameworks -F $(SDK)/System/Library/PrivateFrameworks
 FRAMEWORKS  := -framework DFRFoundation -framework MultitouchSupport \
                -framework CoreBrightness -framework CoreDisplay \
-               -framework Cocoa -framework SwiftUI -framework Carbon -framework IOKit -framework ServiceManagement
+               -framework Cocoa -framework SwiftUI -framework Carbon -framework IOKit -framework ServiceManagement -framework CoreWLAN
 
 .PHONY: all universal run install test clean FORCE
 all: $(APP)

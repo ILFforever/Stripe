@@ -186,6 +186,11 @@ struct ItemInspector: View {
                 BatteryPanelSection(item: item, preview: BatteryPanelPreviewModel.shared)
             }
         }
+        if item.type == "network" {
+            InspectorGroup(title: "Network Overview", symbol: "rectangle.split.3x1") {
+                NetworkPanelSection(item: item, preview: NetworkPanelPreviewModel.shared)
+            }
+        }
         if item.type == "claude" {
             InspectorGroup(title: "Claude Code Hooks", symbol: "link") {
                 ClaudeHooksSection()

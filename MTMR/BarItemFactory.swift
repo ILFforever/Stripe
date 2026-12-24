@@ -38,6 +38,8 @@ extension ItemType {
             return "com.ilfforever.stripe.playPause."
         case .brightness(refreshInterval: _):
             return "com.toxblh.mtmr.brightness"
+        case .keyboardBrightness(refreshInterval: _):
+            return "com.toxblh.mtmr.keyboardBrightness"
         case .weather(interval: _, units: _, api_key: _, icon_type: _):
             return "com.toxblh.mtmr.weather"
         case .yandexWeather(interval: _):
@@ -62,7 +64,7 @@ extension ItemType {
             return "com.toxblh.mtmr.dnd."
         case .pomodoro:
             return PomodoroBarItem.identifier
-        case .network(flip: _):
+        case .network:
             return NetworkBarItem.identifier
         case .darkMode:
             return DarkModeBarItem.identifier
@@ -150,6 +152,12 @@ struct BarItemFactory {
             } else {
                 barItem = BrightnessViewController(identifier: identifier, refreshInterval: interval)
             }
+        case let .keyboardBrightness(refreshInterval: interval):
+            if case let .image(source)? = item.additionalParameters[.image] {
+                barItem = KeyboardLightSlider(identifier: identifier, refreshInterval: interval, image: source.image)
+            } else {
+                barItem = KeyboardLightSlider(identifier: identifier, refreshInterval: interval)
+            }
         case let .weather(interval: interval, units: units, api_key: api_key, icon_type: icon_type):
             barItem = WeatherBarItem(identifier: identifier, interval: interval, units: units, api_key: api_key, icon_type: icon_type)
         case let .yandexWeather(interval: interval):
@@ -214,8 +222,10 @@ struct BarItemFactory {
             barItem = ClaudeBarItem(identifier: identifier, options: options)
         case let .pomodoro(workTime: workTime, restTime: restTime, design: design):
             barItem = PomodoroBarItem(identifier: identifier, workTime: workTime, restTime: restTime, design: design)
-        case let .network(flip: flip, units: units):
-            barItem = NetworkBarItem(identifier: identifier, flip: flip, units: units)
+        case var .network(options):
+            // The page's back chevron defaults to the item's side of the bar.
+            if options.panel.closeSide == nil { options.panel.closeSide = item.align == .left ? .left : .right }
+            barItem = NetworkBarItem(identifier: identifier, options: options)
         case .darkMode:
             barItem = DarkModeBarItem(identifier: identifier)
         case let .swipe(direction: direction, fingers: fingers, minOffset: minOffset, sourceApple: sourceApple, sourceBash: sourceBash):

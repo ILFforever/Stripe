@@ -2,7 +2,7 @@
 //  SliderBarItem.swift
 //  Stripe
 //
-//  What the volume and brightness sliders share: the slider in the Control
+//  What the volume, brightness and keyboard light sliders share: the slider in the Control
 //  Strip's look with an icon at each end (MTMR's theme keeps its plain one, and
 //  a preset "image" becomes its knob), and the level behind it.
 //
@@ -47,10 +47,9 @@ class SliderBarItem: NSCustomTouchBarItem, SlidableItem, HasSliderDetents {
         fatalError("init(coder:) has not been implemented")
     }
 
-    /// Moves the slider to the system's level, if that has changed.
+    /// Moves the slider to the system's level, unless the user is moving it.
     func showLevel() {
-        let value = level * 100
-        if slider.floatValue != value { slider.floatValue = value }
+        slider.showSystemValue(level * 100)
     }
 
     /// 0...1, used by press-and-hold sliding on a collapsed popover.
@@ -59,6 +58,7 @@ class SliderBarItem: NSCustomTouchBarItem, SlidableItem, HasSliderDetents {
         set {
             let clamped = min(max(newValue, 0), 1)
             level = Float(clamped)
+            slider.userMoved()
             slider.floatValue = Float(clamped * 100)
             detents.update(clamped)
         }
@@ -67,5 +67,38 @@ class SliderBarItem: NSCustomTouchBarItem, SlidableItem, HasSliderDetents {
     @objc private func sliderMoved(_ sender: NSSlider) {
         level = Float(sender.intValue) / 100
         detents.update(Double(sender.intValue) / 100)
+    }
+}
+
+/// Writes a setting that's slow to change off the main thread, in order. While
+/// one write runs only the newest value waits, so a drag never queues up.
+/// Used from the main thread.
+final class LatestValueWriter {
+    private let queue: DispatchQueue
+    private let write: (Float) -> Void
+    private var pending: Float?
+    private var isWriting = false
+
+    init(label: String, write: @escaping (Float) -> Void) {
+        queue = DispatchQueue(label: label, qos: .userInteractive)
+        self.write = write
+    }
+
+    func set(_ value: Float) {
+        pending = value
+        writeNext()
+    }
+
+    private func writeNext() {
+        guard !isWriting, let value = pending else { return }
+        pending = nil
+        isWriting = true
+        queue.async {
+            self.write(value)
+            DispatchQueue.main.async {
+                self.isWriting = false
+                self.writeNext()
+            }
+        }
     }
 }

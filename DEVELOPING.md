@@ -103,6 +103,7 @@ object is a command:
 | `press NAME` | Hold down the first button whose identifier or title contains NAME (shows its pressed color) |
 | `release` | Let go of every held button |
 | `battery` | Open the battery panel (`battery left`: back chevron on the left) |
+| `network` | Open the network page (`network all`: every tile; `network offline`, `weak`, `wired`: pretend; `network off`: close it) |
 | `add TYPE` | Add an item to the end of the center, like a library double-click (`add saved:<id>` for My Items) |
 | `tab NAME` | Show an inspector tab: `item`, `style`, `behavior` or `advanced` |
 | `cards next`, `cards prev` | Move every cards slot to its next or previous card, as a swipe would |

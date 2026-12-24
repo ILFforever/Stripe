@@ -382,6 +382,7 @@ enum ItemType: Decodable {
     case mute
     case playPause(litWhilePlaying: PlayPauseIcon.Half, player: String?)
     case brightness(refreshInterval: Double)
+    case keyboardBrightness(refreshInterval: Double)
     case weather(interval: Double, units: String, api_key: String, icon_type: String)
     case yandexWeather(interval: Double)
     case currency(interval: Double, from: String, to: String, full: Bool)
@@ -395,7 +396,7 @@ enum ItemType: Decodable {
     case nightShift
     case dnd
     case pomodoro(workTime: Double, restTime: Double, design: PomodoroBarItem.Design)
-    case network(flip: Bool, units: String)
+    case network(options: NetworkOptions)
     case darkMode
     case swipe(direction: String, fingers: Int, minOffset: Float, sourceApple: SourceProtocol?, sourceBash: SourceProtocol?)
     case upnext(from: Double, to: Double, maxToShow: Int, autoResize: Bool)
@@ -448,7 +449,7 @@ enum ItemType: Decodable {
         case autoClose
         case liveIcon
         case showIcon, showPercentage, percentInside, showTime, animate, lowThreshold, tapToCycle, holdOpens
-        case panelCloseSide, panelTiles, panelGraphHours, panelBarMinutes
+        case panelCloseSide, panelTiles, panelGraphHours, panelBarMinutes, panelGraphMinutes, panelGraphShows
         case design, colors
         case dividers, spacing, itemWidth, padding
         case openWhenNeeded, runCommands, usageFrom, player
@@ -474,6 +475,7 @@ enum ItemType: Decodable {
         case dock
         case volume
         case brightness
+        case keyboardBrightness
         case weather
         case yandexWeather
         case currency
@@ -574,6 +576,10 @@ enum ItemType: Decodable {
             let interval = try container.decodeIfPresent(Double.self, forKey: .refreshInterval) ?? 0.5
             self = .brightness(refreshInterval: interval)
 
+        case .keyboardBrightness:
+            let interval = try container.decodeIfPresent(Double.self, forKey: .refreshInterval) ?? 0.5
+            self = .keyboardBrightness(refreshInterval: interval)
+
         case .weather:
             let interval = try container.decodeIfPresent(Double.self, forKey: .refreshInterval) ?? 1800.0
             let units = try container.decodeIfPresent(String.self, forKey: .units) ?? "metric"
@@ -667,9 +673,21 @@ enum ItemType: Decodable {
                              design: design.flatMap(PomodoroBarItem.Design.init(rawValue:)) ?? .icon)
 
         case .network:
-            let flip = try container.decodeIfPresent(Bool.self, forKey: .flip) ?? false
-            let units = try container.decodeIfPresent(String.self, forKey: .units) ?? "dynamic"
-            self = .network(flip: flip, units: units)
+            var options = NetworkOptions()
+            options.flip = try container.decodeIfPresent(Bool.self, forKey: .flip) ?? options.flip
+            options.units = try container.decodeIfPresent(String.self, forKey: .units) ?? options.units
+            options.holdAction = try container.decodeIfPresent(String.self, forKey: .holdOpens)
+                .flatMap(NetworkOptions.HoldAction.init(rawValue:)) ?? .details
+            options.panel.closeSide = try container.decodeIfPresent(Align.self, forKey: .panelCloseSide)
+            if let tiles = try container.decodeIfPresent([String].self, forKey: .panelTiles) {
+                options.panel.tiles = Set(tiles.compactMap(NetworkPanelOptions.Tile.init(rawValue:)))
+            }
+            if let minutes = try container.decodeIfPresent(Int.self, forKey: .panelGraphMinutes), (1 ... 60).contains(minutes) {
+                options.panel.graphMinutes = minutes
+            }
+            options.panel.graphShows = try container.decodeIfPresent(String.self, forKey: .panelGraphShows)
+                .flatMap(NetworkPanelOptions.Graph.init(rawValue:)) ?? .speed
+            self = .network(options: options)
 
         case .darkMode:
             self = .darkMode

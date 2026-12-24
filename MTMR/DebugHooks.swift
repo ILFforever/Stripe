@@ -177,6 +177,16 @@ enum DebugHooks {
             var options = (items.first { $0 is BatteryBarItem } as? BatteryBarItem)?.panelOptions ?? BatteryPanelOptions()
             if command == "battery left" { options.closeSide = .left }
             BatteryPanel.shared.open(options: options)
+        case let network where network == "network" || network.hasPrefix("network "):
+            // With the network item's own settings when it's on the bar; "network all" shows every
+            // tile, "network offline|weak|wired" pretends, "network off" closes it.
+            var options = (items.first { $0 is NetworkBarItem } as? NetworkBarItem)?.panelOptions ?? NetworkPanelOptions()
+            let arg = String(network.dropFirst(8))
+            if arg == "off" { return NetworkPanel.shared.close() }
+            if arg == "all" { options.tiles = Set(NetworkPanelOptions.Tile.allCases) }
+            if arg == "signal" { options.graphShows = .signal }
+            NetworkStats.shared.pretend = arg
+            NetworkPanel.shared.open(options: options)
         case let picker where picker.hasPrefix("picker"):
             // "picker [search]": the Add Item picker in a window of its own, for a screenshot.
             let window = NSPanel(contentRect: NSRect(x: 200, y: 300, width: 300, height: 420),

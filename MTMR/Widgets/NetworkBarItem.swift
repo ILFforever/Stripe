@@ -8,12 +8,27 @@
 //  How fast the Mac is receiving and sending, on the interface its traffic goes
 //  out on (PrimaryInterface).
 //
-//    { "type": "network", "flip": false, "units": "dynamic" }
+//    { "type": "network", "flip": false, "units": "dynamic", "holdOpens": "details",
+//      "panelTiles": ["signal", "graph", "speed", "today", "apps"],
+//      "panelGraphShows": "speed", "panelGraphMinutes": 10, "panelCloseSide": "left" }
 //
 //  "flip": up over down. "units": "B/s", "KB/s", "MB/s", "GB/s", or whichever fits.
+//  Holding opens the network page across the bar (NetworkPanel.swift), Network
+//  settings ("holdOpens": "settings"), or nothing ("nothing").
 //
 
 import AppKit
+
+struct NetworkOptions {
+    enum HoldAction: String {
+        case details, settings, nothing
+    }
+
+    var flip = false
+    var units = "dynamic"
+    var holdAction = HoldAction.details
+    var panel = NetworkPanelOptions()
+}
 
 class NetworkBarItem: CustomButtonTouchBarItem, TearDownable {
     override class var spokenName: String? { "Network" }
@@ -30,6 +45,7 @@ class NetworkBarItem: CustomButtonTouchBarItem, TearDownable {
         activityObserver.map(NotificationCenter.default.removeObserver)
         activityObserver = nil
         interface.stop()
+        stats = nil
         stopMonitoringProcess()
     }
 
@@ -37,15 +53,32 @@ class NetworkBarItem: CustomButtonTouchBarItem, TearDownable {
     
     private let flip: Bool
     private let units: String
-    
-    init(identifier: NSTouchBarItem.Identifier, flip: Bool = false, units: String) {
-        self.flip = flip
-        self.units = units
+    /// What holding opens, for the debug hook to open the same thing.
+    let panelOptions: NetworkPanelOptions
+    /// Keeps the page's history recording while this item is on the bar.
+    private var stats: NetworkStats.Use?
+
+    init(identifier: NSTouchBarItem.Identifier, options: NetworkOptions) {
+        flip = options.flip
+        units = options.units
+        panelOptions = options.panel
         super.init(identifier: identifier, title: "")
         hideUntilFirstTitle()
         // Wide enough for any reading, so the key keeps its size as speeds change.
         minimumTitleWidth = ceil(NSAttributedString(string: "↑000.0 KB/s", attributes: [.font: NetworkBarItem.titleFont]).size().width
             + NetworkBarItem.arrowGap)
+        switch options.holdAction {
+        case .details:
+            let panel = options.panel
+            actions.append(ItemAction(trigger: .longTap) { NetworkPanel.shared.open(options: panel) })
+            stats = NetworkStats.shared.use() // so the page's graph has something to show
+        case .settings:
+            actions.append(ItemAction(trigger: .longTap) {
+                if let url = URL(string: "x-apple.systempreferences:com.apple.Network-Settings.extension") { NSWorkspace.shared.open(url) }
+            })
+        case .nothing:
+            break
+        }
         restartMonitoringProcess()
         interface.onChange = { [weak self] in self?.restartMonitoringProcess() }
         activityObserver = NotificationCenter.default.addObserver(forName: BarActivity.didChange, object: nil, queue: .main) {
@@ -76,7 +109,10 @@ class NetworkBarItem: CustomButtonTouchBarItem, TearDownable {
             [weak self] _ in
             let data = output.availableData
             guard let self = self, !data.isEmpty else { return } // netstat ended
-            if let speeds = NetworkBarItem.speeds(in: String(decoding: data, as: UTF8.self)) { self.show(speeds) }
+            if let speeds = NetworkBarItem.speeds(in: String(decoding: data, as: UTF8.self)) {
+                self.show(speeds)
+                if self.stats != nil { NetworkStats.shared.record(down: Double(speeds.down), up: Double(speeds.up)) }
+            }
             output.waitForDataInBackgroundAndNotify(forModes: [.common])
         }
         do {

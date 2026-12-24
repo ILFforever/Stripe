@@ -53,6 +53,7 @@ Stripe reloads the bar as soon as the file changes.
 ![The Battery page (charge, last 12 hours, charger wattage, time since plugged in, top apps by power) and the Performance page (CPU cores, a 2-minute CPU and GPU graph, GPU, memory pressure and top apps), both on the Aurora background](Resources/screenshots/pages.png)
 
 - **Battery.** Hold the battery item to open a page with charge and time to full, a 12-hour history, charger wattage, time since you plugged in, and which apps are using the most power.
+- **Network.** Hold the network item to open a page with Wi-Fi signal, a 10-minute graph of your speeds, download and upload, data used today, and the apps using the most. Ping and link speed are there to turn on. Offline, it counts how long and has a button to restart Wi-Fi.
 - **CPU and GPU.** Live readouts on the bar. Tap one for a page with per-core load, a two-minute graph, GPU usage, memory pressure and the busiest apps, or hold it to open Activity Monitor. You pick which tiles show.
 - **Claude Code.** Claude's mascot on the bar, animated by what Claude is doing, with what it's working on and for how long. Tap it for a page with ✓ Yes / ✕ No when Claude asks for permission, every slash command one tap away, and your plan usage, context and today's tokens. Ported from [Claude Buddy](https://github.com/SyedAliAsghar-512/claude-buddy).
 - **Network speed**, **now playing**, **weather**, **calendar**, **pomodoro** and the rest of MTMR's widgets are all still here.
@@ -84,7 +85,7 @@ The Touch Bar has no feedback of its own, so Stripe plays it through the trackpa
 
 - **Per item:** buzz on press, release, both or neither, at Light, Medium or Strong, as a single, double or triple tap. **Try it** plays it on the trackpad right there in Settings.
 - **Toggles you can feel.** A tap that turns something on feels different from one that turns it off.
-- **Detents on sliders.** Volume and brightness tick as you drag, with a firmer stop at each end.
+- **Detents on sliders.** Volume, brightness and keyboard light tick as you drag, with a firmer stop at each end.
 - **Hold to repeat.** Hold a brightness or volume key and it keeps stepping by the amount you choose, with the system overlay up and a buzz that builds as you go up and fades as you go down.
 
 ## Also new
@@ -216,7 +217,7 @@ Press and hold the battery item to open its page across the bar (`"holdOpens": "
 - music (tap for pause, longTap for next)
 - dock (half-long click to open app, full-long click to kill app)
 - nightShift
-- dnd (Do Not Disturb; runs a shortcut named "Stripe Do Not Disturb" that you make once in Shortcuts: Set Focus › Do Not Disturb › Toggle)
+- dnd (Do Not Disturb; needs the Accessibility permission. Without it, runs a shortcut named "Stripe Do Not Disturb" if you make one in Shortcuts: Set Focus › Do Not Disturb › Toggle)
 - darkMode
 - pomodoro
 - network
@@ -275,6 +276,7 @@ You may create as many `swipe` objects in the preset as you want.
 ## Built-in slider types:
 
 - brightness
+- keyboardBrightness
 - volume
 
 ### You can also make custom buttons using these types
@@ -520,7 +522,8 @@ See [ITEMS.md](ITEMS.md) for toggle feel and slider detents.
 {
   "type": "network",
   "flip": true,
-  "units": "dynamic" // or B/s, KB/s, MB/s, GB/s
+  "units": "dynamic", // or B/s, KB/s, MB/s, GB/s
+  "holdOpens": "details" // hold opens the network page; or "settings", "nothing"
 },
 ```
 
