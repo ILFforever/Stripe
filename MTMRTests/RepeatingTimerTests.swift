@@ -16,6 +16,12 @@ import Testing
         RunLoop.main.run(until: Date().addingTimeInterval(seconds))
     }
 
+    /// Spins until `done`, for as long as a busy machine may need.
+    func spin(until done: () -> Bool) {
+        let limit = Date().addingTimeInterval(10)
+        while !done(), Date() < limit { spin(0.01) }
+    }
+
     private func post(_ name: Notification.Name) {
         NSWorkspace.shared.notificationCenter.post(name: name, object: nil)
     }
@@ -23,7 +29,7 @@ import Testing
     @Test func repeats() {
         var count = 0
         let timer = RepeatingTimer(interval: 0.05, tolerance: 0) { count += 1 }
-        spin(0.32)
+        spin { count >= 4 }
         timer.invalidate()
         #expect(count >= 4)
         let stopped = count
@@ -52,7 +58,7 @@ import Testing
         post(NSWorkspace.screensDidWakeNotification)
         #expect(BarActivity.shared.isAwake)
         #expect(count == asleep + 1) // at once, on waking
-        spin(0.2)
+        spin { count > asleep + 1 }
         #expect(count > asleep + 1)
     }
 
@@ -61,22 +67,24 @@ import Testing
         let timer = RepeatingTimer(interval: 0.05, tolerance: 0, pausesWhileAsleep: false) { count += 1 }
         defer { timer.invalidate() }
         post(NSWorkspace.screensDidSleepNotification)
-        spin(0.25)
+        spin { count >= 3 }
+        #expect(count >= 3) // still asleep
         post(NSWorkspace.screensDidWakeNotification)
-        #expect(count >= 3)
     }
 
     @Test func alignedFiresOnBoundaries() {
+        func past(_ time: TimeInterval) -> TimeInterval { time.truncatingRemainder(dividingBy: 0.5) }
+        // Started well after a boundary, a timer that wasn't aligned would keep firing there.
+        spin { (0.3 ..< 0.4).contains(past(Date().timeIntervalSince1970)) }
         var fired: [TimeInterval] = []
-        let timer = RepeatingTimer(interval: 0.1, tolerance: 0, aligned: true) {
+        let timer = RepeatingTimer(interval: 0.5, tolerance: 0, aligned: true) {
             fired.append(Date().timeIntervalSince1970)
         }
-        spin(0.45)
+        spin { fired.count >= 3 }
         timer.invalidate()
         #expect(fired.count >= 3)
         for time in fired {
-            let past = time.truncatingRemainder(dividingBy: 0.1)
-            #expect(past < 0.05, "fired \(past)s after a boundary")
+            #expect(past(time) < 0.25, "fired \(past(time))s after a boundary")
         }
     }
 }

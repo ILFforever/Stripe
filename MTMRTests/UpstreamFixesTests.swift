@@ -43,14 +43,17 @@ import Testing
         #expect(slider.floatValue == 30)
     }
 
-    @Test func writerSkipsToTheNewestValue() async throws {
+    /// On the main thread, as the sliders use it: nothing finishes until the loop is done.
+    @MainActor @Test func writerSkipsToTheNewestValue() async throws {
         let written = Written()
         let writer = LatestValueWriter(label: "test") { value in
             Thread.sleep(forTimeInterval: 0.05)
             written.add(value)
         }
         for value in 1 ... 20 { writer.set(Float(value)) }
-        try await Task.sleep(nanoseconds: 600_000_000)
+        let limit = Date().addingTimeInterval(10)
+        while written.values.count < 2, Date() < limit { try await Task.sleep(nanoseconds: 20_000_000) }
+        try await Task.sleep(nanoseconds: 200_000_000) // and nothing after it
         #expect(written.values == [1, 20])
     }
 }
